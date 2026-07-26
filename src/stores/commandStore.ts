@@ -197,7 +197,9 @@ export function runtimeInventoryFromMessage(
       return name ? commandNames.has(name.toLowerCase()) : false;
     });
 
-  const capabilities = Array.isArray(value.capabilities)
+  const capabilities = Array.isArray(value.tools)
+    ? stringArray(value.tools)
+    : Array.isArray(value.capabilities)
     ? stringArray(value.capabilities)
     : value.capabilities && typeof value.capabilities === 'object'
       ? Object.keys(value.capabilities)

@@ -23,6 +23,7 @@ export interface HistoricalForkRequest {
   cwd: string;
   model: string;
   auxiliaryModel: string;
+  auxiliaryModelTier: string;
   providerId?: string;
   thinkingLevel?: string;
   permissionMode?: string;
@@ -78,6 +79,7 @@ export async function materializeHistoricalFork(
     cwd: request.cwd,
     model: request.model,
     auxiliary_model: request.auxiliaryModel,
+    auxiliary_model_tier: request.auxiliaryModelTier,
     session_id: stdinId,
     resume_session_id: request.parentSessionId,
     fork_session: true,

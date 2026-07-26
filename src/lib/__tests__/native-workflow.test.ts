@@ -1,25 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../../stores/chatStore';
 import {
-  buildAutoWorkflowCommand,
   buildNativeWorkflowCommand,
   deriveNativeWorkflowRuns,
   parseNativeWorkflowReceipt,
 } from '../native-workflow';
 
 describe('native Claude workflows', () => {
-  it('builds an automatic orchestration contract without fabricating a native receipt', () => {
-    const command = buildAutoWorkflowCommand('Audit the release and report blockers');
-    expect(command).toContain('Audit the release and report blockers');
-    expect(command).toContain('visible staged plan');
-    expect(command).toContain('actually exposed by the current runtime');
-    expect(command).toContain('real Workflow or RunWorkflow tool');
-    expect(command).not.toContain('Call the Workflow tool exactly once');
-    expect(command).not.toMatch(/Run ID:\s*wf_/i);
-    expect(command).not.toMatch(/"status"\s*:\s*"running"/i);
-    expect(() => buildAutoWorkflowCommand('')).toThrow();
-  });
-
   it('builds an explicit native Workflow tool request without aliasing another mode', () => {
     const command = buildNativeWorkflowCommand('release-review', 'Review v0.13.1');
     expect(command).toContain('saved native Claude Code workflow');

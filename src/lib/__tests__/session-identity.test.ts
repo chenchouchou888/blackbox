@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const bridgeMock = vi.hoisted(() => ({
   saveCustomPreviews: vi.fn(async () => undefined),
-  saveGoals: vi.fn(async () => undefined),
   savePlans: vi.fn(async () => undefined),
   saveForkLineage: vi.fn(async () => undefined),
   loadWorkflowRuns: vi.fn(async () => ({})),
@@ -15,7 +14,6 @@ import { adoptCliSessionIdentity } from '../session-identity';
 import { useChatStore } from '../../stores/chatStore';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useAgentStore } from '../../stores/agentStore';
-import { useGoalStore } from '../../stores/goalStore';
 import { usePlanStore } from '../../stores/planStore';
 import { useForkStore } from '../../stores/forkStore';
 import { useGroupStore } from '../../stores/groupStore';
@@ -48,7 +46,6 @@ describe('CLI session identity adoption', () => {
       agentCache: new Map(),
       teamTaskCache: new Map(),
     });
-    useGoalStore.setState({ goals: {}, loaded: true });
     usePlanStore.setState({ plans: {}, loaded: true });
     useForkStore.setState({ forks: {}, loaded: true });
     useGroupStore.setState({ groups: [] });
@@ -70,7 +67,6 @@ describe('CLI session identity adoption', () => {
     });
     const groupId = useGroupStore.getState().createGroup('/tmp/project', 'Project');
     useGroupStore.getState().addToGroup(draftId, groupId);
-    useGoalStore.getState().createGoal(draftId, 'Keep goal');
     usePlanStore.getState().setPlan(draftId, [{ step: 'Keep plan', status: 'pending' }]);
     useForkStore.getState().createPendingFork(draftId, parentId, 'Parent', '/tmp/project');
     useAgentStore.setState({
@@ -116,7 +112,6 @@ describe('CLI session identity adoption', () => {
     expect(useChatStore.getState().getTab(draftId)).toBeUndefined();
     expect(useChatStore.getState().getTab(realId)?.messages[0]?.content).toBe('keep me');
     expect(useChatStore.getState().getTab(realId)?.sessionMeta.sessionId).toBe(realId);
-    expect(useGoalStore.getState().goals[realId]?.objective).toBe('Keep goal');
     expect(usePlanStore.getState().plans[realId]?.items[0]?.step).toBe('Keep plan');
     expect(useForkStore.getState().forks[realId]?.parentThreadId).toBe(parentId);
     expect(useAgentStore.getState().agentCache.get(realId)?.has('agent-1')).toBe(true);

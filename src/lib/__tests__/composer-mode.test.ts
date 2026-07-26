@@ -6,7 +6,6 @@ import {
 } from '../composer-mode';
 
 const base: TaskComposerOptions = {
-  goalBudget: '',
   workflowName: 'release-audit',
   workflowValid: true,
   loopInterval: '5m',
@@ -20,41 +19,21 @@ describe('task composer modes', () => {
     expect(toggleTaskComposerMode('loop', 'loop')).toBeNull();
   });
 
-  it('builds a Goal from the main composer and validates its budget', () => {
+  it('builds Claude Code native /goal from the main composer', () => {
     expect(buildTaskComposerSubmission('goal', '  Ship verified release  ', base)).toEqual({
       ok: true,
-      value: { kind: 'goal', objective: 'Ship verified release' },
+      value: { kind: 'goal', command: '/goal Ship verified release' },
     });
-    expect(buildTaskComposerSubmission('goal', 'Ship', { ...base, goalBudget: '999' }))
-      .toEqual({ ok: false, error: 'goal_budget_invalid' });
-    expect(buildTaskComposerSubmission('goal', 'Ship', { ...base, goalBudget: '1000' }))
-      .toEqual({
-        ok: true,
-        value: { kind: 'goal', objective: 'Ship', tokenBudget: 1000 },
-      });
-    expect(buildTaskComposerSubmission('goal', 'x'.repeat(4_001), base))
+    expect(buildTaskComposerSubmission('goal', 'x'.repeat(12_001), base))
       .toEqual({ ok: false, error: 'goal_too_long' });
   });
 
-  it('submits Auto Workflow without a saved script and keeps the task from the main input', () => {
-    const result = buildTaskComposerSubmission('workflow', '  audit every package  ', {
+  it('requires a real saved native Workflow instead of inventing auto orchestration', () => {
+    expect(buildTaskComposerSubmission('workflow', 'audit every package', {
       ...base,
       workflowName: '',
       workflowValid: false,
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok || result.value.kind !== 'workflow-auto') throw new Error('expected auto workflow');
-    expect(result.value.command).toContain('audit every package');
-    expect(result.value.command).toContain('visible staged plan');
-    expect(result.value.command).toContain('actually exposed by the current runtime');
-    expect(result.value).not.toHaveProperty('workflowName');
-    expect(result.value.command).not.toContain('Call the Workflow tool exactly once');
-
-    expect(buildTaskComposerSubmission('workflow', 'x'.repeat(12_001), {
-      ...base,
-      workflowName: '',
-      workflowValid: false,
-    })).toEqual({ ok: false, error: 'workflow_input_too_long' });
+    })).toEqual({ ok: false, error: 'workflow_invalid' });
   });
 
   it('keeps a saved native Workflow as an optional advanced path', () => {

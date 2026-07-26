@@ -3,6 +3,7 @@ import { useActiveTab } from '../../stores/chatStore';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useWorkflowStore } from '../../stores/workflowStore';
+import { useCommandStore } from '../../stores/commandStore';
 import type { LiveWorkflowRun } from '../../stores/workflowStore';
 import { deriveNativeWorkflowRuns } from '../../lib/native-workflow';
 import { useT } from '../../lib/i18n';
@@ -34,6 +35,17 @@ export function WorkflowControl({
   const messages = useActiveTab((tab) => tab.messages);
   const selectedLiveRuns = useWorkflowStore((state) => tabId ? state.liveRuns[tabId] : undefined);
   const liveRuns = selectedLiveRuns || EMPTY_LIVE_WORKFLOW_RUNS;
+  const activeCwd = useCommandStore((state) => state.activeCwd);
+  const runtimeInventory = useCommandStore((state) => state.runtimeByCwd[activeCwd]);
+  const commands = useCommandStore((state) => state.commands);
+  const nativeAvailable = Boolean(
+    runtimeInventory?.capabilities?.some((capability) => capability === 'Workflow')
+    || commands.some((command) => (
+      ['/workflow-launch-exec', '/__remote-workflow'].includes(command.name.toLowerCase())
+      && command.owner === 'claude'
+      && command.runtime_available === true
+    )),
+  );
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -76,14 +88,15 @@ export function WorkflowControl({
         data-active={active ? 'true' : 'false'}
         data-workflow-status={latestRun?.status || 'idle'}
         onClick={selectMode}
-        disabled={disabled}
+        disabled={disabled || !nativeAvailable}
+        data-runtime-available={nativeAvailable ? 'true' : 'false'}
         className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10px]
           transition-smooth disabled:cursor-not-allowed disabled:opacity-40 ${active
             ? 'border-accent/40 bg-accent/15 text-accent'
             : latestRun?.status === 'running' || latestRun?.status === 'launching'
             ? 'border-accent/25 bg-accent/10 text-accent'
             : 'border-border-subtle text-text-tertiary hover:bg-bg-secondary hover:text-text-primary'}`}
-        title={t('workflow.title')}
+        title={nativeAvailable ? t('workflow.title') : t('workflow.unavailable')}
       >
         <span className={`h-1.5 w-1.5 rounded-full ${statusTone(latestRun?.status)}`} />
         <span className={compact ? 'hidden' : 'max-[1040px]:hidden'}>Workflow</span>
@@ -114,7 +127,7 @@ export function WorkflowControl({
             <div>
               <div className="text-sm font-semibold text-text-primary">{t('workflow.run')}</div>
               <div data-testid="workflow-explainer" className="mt-1 text-xs leading-relaxed text-text-tertiary">
-                {t('workflow.nativeHint')}
+                {nativeAvailable ? t('workflow.nativeHint') : t('workflow.unavailable')}
               </div>
             </div>
             <button type="button" onClick={openManager} className="text-[10px] text-accent hover:underline">

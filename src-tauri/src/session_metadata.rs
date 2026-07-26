@@ -59,7 +59,7 @@ impl GroupSessionRef {
 struct SessionMetadataTombstones {
     /// A conversation removed from Black Box must stay detached even if an
     /// old legacy ledger or a restored stale backup mentions it again. The
-    /// shared Claude JSONL remains owned by the runtime and other clients.
+    /// private Black Box JSONL remains on disk for local recovery/export.
     #[serde(default)]
     deleted_session_ids: BTreeSet<String>,
     /// Deleted task groups are not recreated by later incremental imports.
@@ -229,7 +229,16 @@ fn legacy_names_path(home: &Path) -> PathBuf {
 }
 
 fn blackbox_names_path(home: &Path) -> PathBuf {
-    home.join(".claude").join("blackbox_session_names.json")
+    // `_in(home)` helpers are also used by portable-import and isolation
+    // tests. Only consult the process-wide override for the actual runtime
+    // home; synthetic homes must remain fully self-contained.
+    let root = if dirs::home_dir().as_deref() == Some(home) {
+        crate::client_runtime::claude_config_dir()
+            .unwrap_or_else(|_| home.join(".blackbox").join("claude"))
+    } else {
+        home.join(".blackbox").join("claude")
+    };
+    root.join("blackbox_session_names.json")
 }
 
 fn authority_path(home: &Path) -> PathBuf {
@@ -683,7 +692,7 @@ pub(crate) fn deleted_session_ids_in(home: &Path) -> Result<BTreeSet<String>, St
 /// Return only session IDs that Black Box has explicitly organized.
 ///
 /// This is a fail-closed recovery path for a missing tracking ledger. It must
-/// never infer ownership by scanning the shared `~/.claude/projects` store.
+/// never infer ownership by scanning the legacy host `~/.claude/projects` store.
 pub(crate) fn recoverable_session_ids_in(home: &Path) -> Result<BTreeSet<String>, String> {
     with_authority_lock(|| {
         let authority = read_authority_unlocked(home)?;
@@ -1558,7 +1567,7 @@ mod tests {
             b"{\"importedSessions\":1}",
         );
         write_fixture(
-            &home.join(".claude/blackbox_session_names.json"),
+            &blackbox_names_path(home),
             serde_json::to_vec_pretty(&json!({ FIRST: "Black Box title wins" })).unwrap(),
         );
 
@@ -1581,10 +1590,8 @@ mod tests {
         assert_eq!(first.imported_group_members, 1);
         assert_eq!(first.imported_pins, 1);
         assert_eq!(first.imported_archived, 1);
-        let names: BTreeMap<String, String> = serde_json::from_slice(
-            &std::fs::read(home.join(".claude/blackbox_session_names.json")).unwrap(),
-        )
-        .unwrap();
+        let names: BTreeMap<String, String> =
+            serde_json::from_slice(&std::fs::read(blackbox_names_path(home)).unwrap()).unwrap();
         assert_eq!(names[FIRST], "Black Box title wins");
         assert_eq!(
             authority(home).custom_previews[FIRST],

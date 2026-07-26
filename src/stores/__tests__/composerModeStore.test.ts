@@ -39,14 +39,12 @@ describe('composer mode store', () => {
     store.selectTaskMode('thread', 'loop');
     store.setLoopInterval('thread', '15m');
     store.setWorkflowName('thread', 'audit');
-    store.setGoalBudget('thread', '50k000');
     store.clearTaskMode('thread');
 
     expect(getComposerModeTab('thread')).toMatchObject({
       taskMode: null,
       loopInterval: '15m',
       workflowName: 'audit',
-      goalBudget: '50000',
     });
   });
 

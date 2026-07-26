@@ -365,7 +365,7 @@ dependencies = [
 
 [[package]]
 name = "blackbox"
-version = "0.14.12"
+version = "0.14.14"
 dependencies = [
  "async-stream",
  "axum",
@@ -384,7 +384,6 @@ dependencies = [
  "rand 0.8.5",
  "reqwest 0.12.28",
  "rusqlite",
- "security-framework",
  "serde",
  "serde_json",
  "serde_yaml",

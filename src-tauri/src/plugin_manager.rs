@@ -637,12 +637,7 @@ fn enrich_plugin_records(records: &mut [PluginRecord], marketplaces: &[PluginMar
 }
 
 fn claude_config_root() -> Result<PathBuf, String> {
-    if let Some(root) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|value| !value.is_empty()) {
-        return Ok(canonical_or_original(Path::new(&root)));
-    }
-    dirs::home_dir()
-        .map(|home| canonical_or_original(&home.join(".claude")))
-        .ok_or_else(|| "Cannot determine Claude configuration directory".to_string())
+    super::client_runtime::claude_config_dir().map(|root| canonical_or_original(&root))
 }
 
 fn validate_plugin_inspection_path(path: &Path) -> Result<PathBuf, String> {
@@ -1175,6 +1170,7 @@ async fn run_plugin_cli(
     };
     #[cfg(not(target_os = "windows"))]
     let mut command = Command::new(&binary);
+    super::client_runtime::apply_to_tokio_command(&mut command)?;
     command
         .args(arguments)
         .env("PATH", super::build_enriched_path())

@@ -38,7 +38,7 @@ describe('provider persistence barrier', () => {
   it('persists an untouched historical preset migration during initial load', async () => {
     const { loadProviders, saveProviders, useProviderStore } = await freshModules();
     loadProviders.mockResolvedValue({
-      version: 2,
+      version: 3,
       activeProviderId: 'qwen-old',
       providers: [provider({
         id: 'qwen-old',
@@ -75,7 +75,7 @@ describe('provider persistence barrier', () => {
   it('persists the lossless OpenAI-compatible Gemini migration during initial load', async () => {
     const { loadProviders, saveProviders, useProviderStore } = await freshModules();
     loadProviders.mockResolvedValue({
-      version: 2,
+      version: 3,
       activeProviderId: 'gemini-old',
       providers: [provider({
         id: 'gemini-old',
@@ -83,9 +83,8 @@ describe('provider persistence barrier', () => {
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
         apiFormat: 'openai',
         authScheme: 'bearer',
-        credentialRef: 'provider-api-key:gemini-old',
         credentialHint: '•••• 2468',
-        credentialState: 'keychain',
+        credentialState: 'local_file',
         proxyUrl: 'http://127.0.0.1:7890',
         modelMappings: [
           { tier: 'fable', providerModel: 'gemini-3.5-flash' },
@@ -104,9 +103,8 @@ describe('provider persistence barrier', () => {
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
       apiFormat: 'gemini',
       authScheme: 'x-goog-api-key',
-      credentialRef: 'provider-api-key:gemini-old',
       credentialHint: '•••• 2468',
-      credentialState: 'keychain',
+      credentialState: 'local_file',
       proxyUrl: 'http://127.0.0.1:7890',
     });
   });
@@ -114,7 +112,7 @@ describe('provider persistence barrier', () => {
   it('does not rewrite a provider that already matches the current preset', async () => {
     const { loadProviders, saveProviders, useProviderStore } = await freshModules();
     loadProviders.mockResolvedValue({
-      version: 2,
+      version: 3,
       activeProviderId: 'deepseek-current',
       providers: [provider({
         id: 'deepseek-current',
@@ -161,9 +159,8 @@ describe('provider persistence barrier', () => {
       providers: data.providers.map((entry) => ({
         ...entry,
         apiKey: undefined,
-        credentialRef: `keychain:${entry.id}`,
         credentialHint: '•••• 4321',
-        credentialState: 'keychain' as const,
+        credentialState: 'local_file' as const,
         revision: 4,
       })),
     }));
@@ -190,7 +187,7 @@ describe('provider persistence barrier', () => {
     expect(persisted.providers[0].apiKey).toBe('sk-new-4321');
     expect(useProviderStore.getState().providers[0]).toMatchObject({
       credentialHint: '•••• 4321',
-      credentialState: 'keychain',
+      credentialState: 'local_file',
       revision: 4,
     });
     expect(captured).toMatchObject({

@@ -9,7 +9,6 @@ const chatSource = readFileSync(resolve(root, 'components/chat/ChatPanel.tsx'), 
 const inputSource = readFileSync(resolve(root, 'components/chat/InputBar.tsx'), 'utf8');
 const rustSource = readFileSync(resolve(root, '../src-tauri/src/lib.rs'), 'utf8');
 const cliSource = readFileSync(resolve(root, '../scripts/blackbox-cli.mjs'), 'utf8');
-const smokeSource = readFileSync(resolve(root, '../scripts/plan-lifecycle-smoke.mjs'), 'utf8');
 const identitySource = readFileSync(resolve(root, 'lib/session-identity.ts'), 'utf8');
 
 describe('persistent Plan integration regressions', () => {
@@ -20,13 +19,12 @@ describe('persistent Plan integration regressions', () => {
     expect(streamSource).toContain("setPlan(tabId, block.input.todos, undefined, 'todo')");
   });
 
-  it('captures the reserved built-in MCP update_plan tool as the current Plan', () => {
-    expect(streamSource).toContain('isBlackBoxUpdatePlanTool(block.name)');
-    expect(streamSource).toContain("block.input?.plan");
-    expect(streamSource).toContain("'update_plan'");
-    expect(streamSource).toContain('Ignored invalid update_plan input');
-    expect(rustSource).toContain('"blackbox_plan".to_string()');
-    expect(rustSource).not.toContain('"blackbox-plan".to_string()');
+  it('derives Plan from root native TaskCreate/TaskUpdate events', () => {
+    expect(streamSource).toContain("block.name === 'TaskCreate' || block.name === 'TaskUpdate'");
+    expect(streamSource).toContain('syncNativeTaskPlan(tabId');
+    expect(streamSource).toContain("'native_tasks'");
+    expect(streamSource).not.toContain('isBlackBoxUpdatePlanTool');
+    expect(rustSource).not.toContain('blackbox_plan');
   });
 
   it('moves Plan authority with draft-to-real thread promotion', () => {
@@ -47,14 +45,7 @@ describe('persistent Plan integration regressions', () => {
     expect(rustSource).toContain('Failed to atomically replace plans file');
   });
 
-  it('keeps a Haiku/Sonnet-only real lifecycle smoke for Plan capture and persistence', () => {
+  it('keeps the CLI readout for the receipt-derived Plan', () => {
     expect(cliSource).toContain("async 'get-current-plan'");
-    expect(smokeSource).toContain("cli(['switch-model', 'haiku'])");
-    expect(smokeSource).toContain('mcp__blackbox_plan__update_plan');
-    expect(smokeSource).toContain('webviewReloadPersisted');
-    expect(smokeSource).toContain('nativeRelaunchPersisted');
-    expect(smokeSource).toContain('configuredPrivateRoots(projectRoot)');
-    expect(smokeSource).toContain('assertNoPrivateToolAccess(report.jsonlPath, privateRoots)');
-    expect(smokeSource).toContain('/opus|fable/i');
   });
 });

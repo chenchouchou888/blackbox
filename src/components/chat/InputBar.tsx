@@ -14,6 +14,7 @@ import { useT } from '../../lib/i18n';
 import { SlashCommandPopover, getFilteredCommandList } from './SlashCommandPopover';
 import { useCommandStore } from '../../stores/commandStore';
 import {
+  detectResumeConfigurationSwitch,
   envFingerprint,
   flushAndCaptureSpawnConfiguration,
   getSpawnConfigurationErrorMessage,
@@ -31,9 +32,6 @@ import { QuestionCard } from './QuestionCard';
 import { TiptapEditor, type TiptapEditorHandle } from './TiptapEditor';
 import { spawnSession, teardownSession, cleanupStdinRoute, waitForStdinCleared } from '../../lib/sessionLifecycle';
 import type { FileAttachment } from '../../hooks/useFileAttachments';
-import { useGoalStore } from '../../stores/goalStore';
-import { buildGoalSessionTitle, buildGoalStartPrompt, parseGoalCommand } from '../../lib/goal-contract';
-import { pauseGoalForUserStop, resumeGoalExecution } from '../../lib/goal-continuation';
 import { usePlanStore } from '../../stores/planStore';
 import { extractPlanItems, getPlanProgress } from '../../lib/plan-contract';
 import { shouldAttemptDurableResume } from '../../lib/resume-evidence';
@@ -454,7 +452,6 @@ export function InputBar() {
   );
   const taskComposerSubmission = composerModeTab.taskMode
     ? buildTaskComposerSubmission(composerModeTab.taskMode, input, {
-      goalBudget: composerModeTab.goalBudget,
       workflowName: composerModeTab.workflowName,
       workflowValid: selectedWorkflowForMode?.valid === true,
       loopInterval: composerModeTab.loopInterval,
@@ -709,58 +706,6 @@ export function InputBar() {
         return;
       }
 
-      // `/goal` belongs to Claude Code's native runtime. Black Box's
-      // Codex-style persistent Goal remains available from the toolbar and the
-      // explicit `/codex-goal` alias, so the two contracts never shadow one
-      // another.
-      case 'codex-goal': {
-        if (!tabId) return;
-        const parsed = parseGoalCommand(args);
-        const currentGoal = useGoalStore.getState().goals[tabId];
-        if (parsed.kind === 'error') {
-          feedback('error', parsed.message, { command: '/codex-goal' });
-          return;
-        }
-        if (parsed.kind === 'view') {
-          feedback('info', currentGoal ? t('goal.current') : t('goal.none'), {
-            command: '/codex-goal',
-            title: t('goal.title'),
-            rows: currentGoal ? [
-              { label: t('goal.statusLabel'), value: t(`goal.status.${currentGoal.status}`) },
-              { label: t('goal.turns'), value: String(currentGoal.turns) },
-              { label: t('goal.tokens'), value: currentGoal.tokenBudget
-                ? `${currentGoal.tokensUsed.toLocaleString()} / ${currentGoal.tokenBudget.toLocaleString()}`
-                : currentGoal.tokensUsed.toLocaleString() },
-            ] : [],
-            hasData: Boolean(currentGoal),
-          });
-          return;
-        }
-        if (parsed.kind === 'pause') {
-          useGoalStore.getState().pauseGoal(tabId, 'interrupted');
-          feedback('action', t('goal.pausedFeedback'));
-          return;
-        }
-        if (parsed.kind === 'resume') {
-          if (!currentGoal) {
-            feedback('error', t('goal.none'));
-            return;
-          }
-          resumeGoalExecution(tabId);
-          feedback('action', t('goal.resumedFeedback'));
-          return;
-        }
-        if (parsed.kind === 'clear') {
-          useGoalStore.getState().clearGoal(tabId);
-          feedback('action', t('goal.clearedFeedback'));
-          return;
-        }
-        window.dispatchEvent(new CustomEvent('blackbox:goal-create', {
-          detail: { tabId, objective: parsed.objective, tokenBudget: parsed.tokenBudget },
-        }));
-        return;
-      }
-
       case 'todos': {
         if (!tabId) return;
         const plan = usePlanStore.getState().plans[tabId];
@@ -937,38 +882,26 @@ export function InputBar() {
 
     if (!text) return;
 
-    // Goal, Workflow, and Loop are mutually exclusive composer modes. Their
-    // task description comes from this one editor; the toolbar never owns a
-    // second textarea. Saved Workflows use the native receipt pipeline. Auto
-    // Workflow stays on the ordinary send path: it does not reserve a run or
-    // claim a receipt until this runtime actually emits a Workflow tool use.
+    // Goal, Workflow, and Loop are thin entry points into capabilities exposed
+    // by the active Claude runtime. Black Box owns no parallel execution
+    // protocol for them.
     const taskComposer = getComposerModeTab(tabId);
     if (taskComposer.taskMode && !isSessionBusy(tabState.sessionStatus)) {
       const selectedWorkflow = useWorkflowStore.getState().workflows.find(
         (workflow) => workflow.name === taskComposer.workflowName,
       );
       const planned = buildTaskComposerSubmission(taskComposer.taskMode, rawInput, {
-        goalBudget: taskComposer.goalBudget,
         workflowName: taskComposer.workflowName,
         workflowValid: selectedWorkflow?.valid === true,
         loopInterval: taskComposer.loopInterval,
       });
       if (!planned.ok) return;
-      if (planned.value.kind === 'goal' && useGoalStore.getState().goals[tabId]) return;
-
       if (prefix) useCommandStore.getState().clearPrefix();
       setInputSync('');
       useComposerModeStore.getState().clearTaskMode(tabId);
 
       if (planned.value.kind === 'goal') {
-        window.dispatchEvent(new CustomEvent('blackbox:goal-create', {
-          detail: {
-            tabId,
-            objective: planned.value.objective,
-            tokenBudget: planned.value.tokenBudget,
-          },
-        }));
-        return;
+        text = planned.value.command;
       }
 
       if (planned.value.kind === 'workflow' && selectedWorkflow) {
@@ -979,14 +912,6 @@ export function InputBar() {
           planned.value.command,
         );
         return;
-      }
-
-      if (planned.value.kind === 'workflow-auto') {
-        // Keep `submittedUserText` as the user's original main-composer task,
-        // while the current turn receives the explicit orchestration contract.
-        // The normal send path below owns all runtime negotiation and only the
-        // stream can create a real Workflow receipt/activity entry.
-        text = planned.value.command;
       }
 
       if (planned.value.kind === 'loop') {
@@ -1197,14 +1122,6 @@ export function InputBar() {
 
     clearFiles();
 
-    // A Goal turn is accounted independently from the Claude session's total
-    // token counters. User-authored follow-ups remain user turns; app-generated
-    // continuation turns are marked by goal-continuation.ts.
-    const activeGoal = useGoalStore.getState().goals[tabId];
-    if (activeGoal?.status === 'active' && !activeGoal.currentTurnId) {
-      useGoalStore.getState().markTurnStarted(tabId, 'user');
-    }
-
     // Normal path: show user message immediately
     let pendingTurnMeta: { pendingTurnMessageId?: string; pendingTurnInput?: string; pendingTurnAttachments?: FileAttachment[] };
     if (silentRestartRef.current) {
@@ -1240,7 +1157,6 @@ export function InputBar() {
 
     try {
       if (!workingDirectory) {
-        useGoalStore.getState().pauseGoal(tabId, 'awaiting_user', 'No working directory selected');
         setSessionStatus(tabId, 'error');
         addMessage(tabId, {
           id: generateMessageId(),
@@ -1269,7 +1185,6 @@ export function InputBar() {
       // Check model mapping before sending — block if provider has no mapping for selected tier
       const modelResolution = resolveModelOrError(useSettingsStore.getState().selectedModel);
       if (!modelResolution.ok) {
-        useGoalStore.getState().pauseGoal(tabId, 'awaiting_user', 'Provider model mapping is missing');
         const msg = t('provider.noModelMapping')
           .replace('{provider}', modelResolution.providerName)
           .replace('{tier}', modelResolution.tier);
@@ -1480,10 +1395,52 @@ export function InputBar() {
           throw new Error(getSpawnConfigurationErrorMessage(spawnConfig, t));
         }
 
+        // A stopped session has no stdinId, so the live-process drift checks
+        // above cannot observe a provider/model change made after Stop. Compare
+        // the durable spawn snapshot before --resume and request thinking-block
+        // sanitization when the old JSONL belongs to another provider/model.
+        const resumeMeta = getActiveTabState().sessionMeta;
+        const previousProviderId = resumeMeta.configSnapshot
+          ? resumeMeta.configSnapshot.providerId
+          : resumeMeta.snapshotProviderId;
+        const previousModel = resumeMeta.configSnapshot?.model
+          ?? resumeMeta.spawnedModel
+          ?? resumeMeta.snapshotModel;
+        const stoppedResumeSwitch = existingSessionId && !forkSourceId
+          ? detectResumeConfigurationSwitch(
+            {
+              providerId: previousProviderId,
+              model: previousModel,
+              envFingerprint: resumeMeta.envFingerprint,
+            },
+            {
+              providerId: spawnConfig.providerId,
+              model: spawnConfig.model,
+              envFingerprint: spawnConfig.envFingerprint,
+            },
+          )
+          : { providerSwitched: false, modelSwitched: false };
+        if (stoppedResumeSwitch.providerSwitched || stoppedResumeSwitch.modelSwitched) {
+          console.warn('[BLACKBOX] stopped-session resume config changed; sanitizing old thinking blocks');
+          setSessionMeta(tabId, {
+            ...(stoppedResumeSwitch.providerSwitched
+              ? { providerSwitched: true, providerSwitchPendingText: text }
+              : {}),
+            ...(stoppedResumeSwitch.modelSwitched
+              ? { modelSwitched: true, modelSwitchPendingText: text }
+              : {}),
+          });
+        }
+
         // Read sessionMode from store (not closure) so plan-approve → code
         // mode switch is visible even when called via rAF.
         const liveSessionMode = useSettingsStore.getState().sessionMode;
-        const didSwitchModel = getActiveTabState().sessionMeta.modelSwitched || getActiveTabState().sessionMeta.providerSwitched;
+        const didSwitchModel = Boolean(
+          resumeMeta.modelSwitched
+          || resumeMeta.providerSwitched
+          || stoppedResumeSwitch.modelSwitched
+          || stoppedResumeSwitch.providerSwitched,
+        );
         setSessionMeta(tabId, {
           stdinReady: false,
           pendingReadyMessage: undefined,
@@ -1514,6 +1471,7 @@ export function InputBar() {
             cwd,
             model: spawnConfig.model,
             auxiliary_model: spawnConfig.auxiliaryModel,
+            auxiliary_model_tier: spawnConfig.auxiliaryModelTier,
             session_id: preGeneratedId,
             resume_session_id: existingSessionId || undefined,
             fork_session: forkSourceId ? true : undefined,
@@ -1570,7 +1528,6 @@ export function InputBar() {
         setTimeout(() => useSessionStore.getState().fetchSessions(), 1500);
       }
     } catch (err: any) {
-      useGoalStore.getState().pauseGoal(tabId, 'turn_failed', String(err));
       // spawnSession handles its own rollback — no need to manually unlisten/unregister
       setSessionStatus(tabId, 'error');
       addMessage(tabId, {
@@ -1593,102 +1550,6 @@ export function InputBar() {
 
   // Keep ref in sync so executeImmediateCommand can call latest handleSubmit
   handleSubmitRef.current = handleSubmit;
-
-  // Goal creation/resume can come from the toolbar or /codex-goal. The actual send
-  // still goes through the normal submission path so provider snapshots,
-  // permissions, resume IDs, and failure recovery remain identical.
-  useEffect(() => {
-    const canSubmitHiddenGoalTurn = (tabId: string) => {
-      if (useSessionStore.getState().selectedSessionId !== tabId) return false;
-      const tab = useChatStore.getState().getTab(tabId);
-      return Boolean(tab
-        && !tab.sessionMeta.hydratingFromDisk
-        && !isSessionBusy(tab.sessionStatus)
-        && tab.pendingUserMessages.length === 0
-        && !tab.inputDraft.trim());
-    };
-    const showGoalComposerBusy = (tabId: string) => {
-      useChatStore.getState().addMessage(tabId, {
-        id: generateMessageId(),
-        role: 'system',
-        type: 'text',
-        content: t('goal.composerBusy'),
-        commandType: 'error',
-        timestamp: Date.now(),
-      });
-    };
-    const submitHiddenGoalTurn = (
-      tabId: string,
-      prompt: string,
-      origin: 'user' | 'continuation',
-    ) => {
-      if (!canSubmitHiddenGoalTurn(tabId)) return false;
-      silentRestartRef.current = true;
-      setInputSync(prompt);
-      // Control submissions must not depend on a visible animation frame:
-      // macOS can throttle requestAnimationFrame for a backgrounded WebView.
-      // The store/editor write above is synchronous, so a microtask is enough.
-      queueMicrotask(() => {
-        const selected = useSessionStore.getState().selectedSessionId;
-        const tab = useChatStore.getState().getTab(tabId);
-        if (selected !== tabId || tab?.inputDraft !== prompt) {
-          silentRestartRef.current = false;
-          if (tab?.inputDraft === prompt) useChatStore.getState().setInputDraft(tabId, '');
-          useGoalStore.getState().markWaiting(tabId, 'needs_resume');
-          return;
-        }
-        // A cold native relaunch has no live stdin, so resume routes through
-        // the composer. Preserve its control-plane origin instead of letting
-        // handleSubmit misclassify this app-generated turn as user-authored.
-        useGoalStore.getState().markTurnStarted(tabId, origin);
-        handleSubmitRef.current();
-      });
-      return true;
-    };
-    const onCreate = (event: Event) => {
-      const detail = (event as CustomEvent<{
-        tabId: string;
-        objective: string;
-        tokenBudget?: number;
-      }>).detail;
-      if (!detail || useSessionStore.getState().selectedSessionId !== detail.tabId) return;
-      if (!canSubmitHiddenGoalTurn(detail.tabId)) {
-        showGoalComposerBusy(detail.tabId);
-        return;
-      }
-      const goal = useGoalStore.getState().createGoal(detail.tabId, detail.objective, detail.tokenBudget);
-      // The CLI's first persisted user turn is an internal Goal contract. Give
-      // the task a clean, user-facing title before that private prompt can
-      // become the sidebar preview; draft promotion carries this title forward.
-      useSessionStore.getState().setCustomPreview(
-        detail.tabId,
-        buildGoalSessionTitle(goal.objective),
-      );
-      useChatStore.getState().addMessage(detail.tabId, {
-        id: generateMessageId(),
-        role: 'system',
-        type: 'text',
-        content: t('goal.startedFeedback'),
-        commandType: 'action',
-        commandData: { action: 'goal', state: 'started' },
-        timestamp: Date.now(),
-      });
-      submitHiddenGoalTurn(detail.tabId, buildGoalStartPrompt(goal.objective), 'user');
-    };
-    const onSubmit = (event: Event) => {
-      const detail = (event as CustomEvent<{ tabId: string; prompt: string }>).detail;
-      if (!detail) return;
-      if (!submitHiddenGoalTurn(detail.tabId, detail.prompt, 'continuation')) {
-        useGoalStore.getState().markWaiting(detail.tabId, 'needs_resume');
-      }
-    };
-    window.addEventListener('blackbox:goal-create', onCreate);
-    window.addEventListener('blackbox:goal-submit', onSubmit);
-    return () => {
-      window.removeEventListener('blackbox:goal-create', onCreate);
-      window.removeEventListener('blackbox:goal-submit', onSubmit);
-    };
-  }, [setInputSync, t]);
 
   // Toolbar Loop actions must use the exact same send/resume/queue pipeline as
   // typed messages. They are never optimistic: the Loop control becomes active
@@ -2113,8 +1974,6 @@ export function InputBar() {
                 const stopTabId = useSessionStore.getState().selectedSessionId;
                 const sid = getActiveTabState().sessionMeta.stdinId;
                 if (!stopTabId || !sid) return;
-
-                pauseGoalForUserStop(stopTabId);
 
                 // Use lifecycle teardown — sets 'stopping' state, keeps listeners,
                 // waits for process_exit to do full finalization. The process_exit

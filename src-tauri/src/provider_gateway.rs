@@ -574,6 +574,15 @@ fn anthropic_to_gemini_request(input: &Value) -> Result<Value, String> {
                                 "response": response
                             }
                         }));
+                        if let Some(result_blocks) = block.get("content").and_then(Value::as_array)
+                        {
+                            for result_block in result_blocks {
+                                if result_block.get("type").and_then(Value::as_str) == Some("image")
+                                {
+                                    parts.push(anthropic_image_to_gemini(result_block)?);
+                                }
+                            }
+                        }
                     }
                     Some(kind) => {
                         return Err(format!(
@@ -708,13 +717,10 @@ fn gemini_function_response_payload(block: &Value) -> Value {
     } else {
         "result"
     };
-    let value = if let Some(text) = content.as_str() {
-        Value::String(text.to_string())
-    } else if content.is_null() {
-        Value::String(String::new())
-    } else {
-        content.clone()
-    };
+    // Gemini functionResponse cannot embed Anthropic image blocks. Keep the
+    // textual result here; image results are emitted as adjacent inlineData
+    // parts by anthropic_to_gemini_request.
+    let value = Value::String(content_as_text(content));
     let mut response = serde_json::Map::new();
     response.insert(key.to_string(), value);
     Value::Object(response)
@@ -793,6 +799,21 @@ fn translate_anthropic_message(message: &Value, output: &mut Vec<Value>) -> Resu
                     "tool_call_id": block.get("tool_use_id").cloned().unwrap_or(Value::String(String::new())),
                     "content": content_as_text(block.get("content").unwrap_or(&Value::Null))
                 }));
+                if let Some(result_blocks) = block.get("content").and_then(Value::as_array) {
+                    let images = result_blocks
+                        .iter()
+                        .filter(|result_block| {
+                            result_block.get("type").and_then(Value::as_str) == Some("image")
+                        })
+                        .filter_map(anthropic_image_to_openai)
+                        .collect::<Vec<_>>();
+                    if !images.is_empty() {
+                        // Chat Completions tool messages accept textual content.
+                        // Preserve vision input in a following user turn instead
+                        // of flattening the image into an unusable JSON string.
+                        output.push(json!({ "role": "user", "content": images }));
+                    }
+                }
             }
             Some("text") => user_parts.push(json!({
                 "type": "text",
@@ -2423,6 +2444,35 @@ mod tests {
     }
 
     #[test]
+    fn preserves_tool_result_images_for_openai_compatible_providers() {
+        let request = json!({
+            "model": "gpt-vision",
+            "messages": [
+                {"role":"assistant","content":[{
+                    "type":"tool_use","id":"call_image","name":"Read","input":{"path":"/tmp/a.png"}
+                }]},
+                {"role":"user","content":[{
+                    "type":"tool_result",
+                    "tool_use_id":"call_image",
+                    "content":[
+                        {"type":"text","text":"Image Size: 1x1."},
+                        {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}
+                    ]
+                }]}
+            ]
+        });
+        let converted = anthropic_to_openai_request(&request, false).unwrap();
+        assert_eq!(
+            converted.pointer("/messages/2/content/0/type"),
+            Some(&json!("image_url"))
+        );
+        assert_eq!(
+            converted.pointer("/messages/2/content/0/image_url/url"),
+            Some(&json!("data:image/png;base64,AAAA"))
+        );
+    }
+
+    #[test]
     fn official_openai_uses_current_developer_role_and_token_limit_field() {
         let converted = anthropic_to_openai_request(
             &json!({
@@ -2592,6 +2642,34 @@ mod tests {
             Some(&json!("Read"))
         );
         assert!(converted.get("model").is_none());
+    }
+
+    #[test]
+    fn preserves_tool_result_images_for_native_gemini() {
+        let request = json!({
+            "messages": [
+                {"role":"assistant","content":[{
+                    "type":"tool_use","id":"call_image","name":"Read","input":{"path":"/tmp/a.png"}
+                }]},
+                {"role":"user","content":[{
+                    "type":"tool_result",
+                    "tool_use_id":"call_image",
+                    "content":[
+                        {"type":"text","text":"Image Size: 1x1."},
+                        {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}
+                    ]
+                }]}
+            ]
+        });
+        let converted = anthropic_to_gemini_request(&request).unwrap();
+        assert_eq!(
+            converted.pointer("/contents/1/parts/1/inlineData/data"),
+            Some(&json!("AAAA"))
+        );
+        assert_eq!(
+            converted.pointer("/contents/1/parts/0/functionResponse/response/result"),
+            Some(&json!("Image Size: 1x1."))
+        );
     }
 
     #[test]

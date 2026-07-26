@@ -6,7 +6,7 @@ import {
   type PersistentPlanItem,
 } from '../lib/plan-contract';
 
-export type PlanSource = 'update_plan' | 'todo' | 'approved_plan' | 'restored';
+export type PlanSource = 'native_tasks' | 'todo' | 'approved_plan' | 'restored';
 
 export interface PlanRecord {
   threadId: string;
@@ -60,7 +60,7 @@ function isPlanRecord(value: unknown): value is PlanRecord {
     return false;
   }
   return typeof record.threadId === 'string'
-    && ['update_plan', 'todo', 'approved_plan', 'restored'].includes(String(record.source))
+    && ['native_tasks', 'update_plan', 'todo', 'approved_plan', 'restored'].includes(String(record.source))
     && Number.isFinite(record.createdAt)
     && Number.isFinite(record.updatedAt);
 }
@@ -80,7 +80,7 @@ function sanitizeLoadedPlans(value: unknown): Record<string, PlanRecord> {
       items: normalizePlanItems(record.items),
       explanation: normalizePlanExplanation(record.explanation),
       revision: Math.max(1, Number(record.revision) || 1),
-      source: record.source || 'restored',
+      source: String(record.source) === 'update_plan' ? 'restored' : record.source || 'restored',
     };
   }
   return plans;

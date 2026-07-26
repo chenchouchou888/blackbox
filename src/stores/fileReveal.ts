@@ -1,4 +1,4 @@
-import { FileNode } from '../lib/tauri-bridge';
+import type { FileNode, FileSearchMatch } from '../lib/tauri-bridge';
 
 /** 已知代码 / 配置 / 文档 / 图片文件扩展名——聊天里的「文件路径」识别共用这一份。 */
 export const KNOWN_FILE_EXTENSIONS = new Set([
@@ -132,7 +132,11 @@ export function parseFileReference(
   options: ParseFileReferenceOptions = {},
 ): ParsedFileReference | null {
   const raw = rawValue.trim();
-  if (!raw) return null;
+  // A local path cannot span Markdown lines. In particular, an untyped fenced
+  // code block is passed to react-markdown's `code` renderer without a
+  // language class; rejecting newlines here prevents an entire directory tree
+  // from being collapsed into one giant clickable "file" chip.
+  if (!raw || /[\r\n]/.test(raw)) return null;
 
   let value = raw;
   if (value.startsWith('<') && value.endsWith('>')) {
@@ -289,6 +293,124 @@ export function findNodeByPath(tree: FileNode[], path: string): FileNode | null 
       const found = findNodeByPath(node.children, target);
       if (found) return found;
     }
+  }
+  return null;
+}
+
+/**
+ * Recover a moved/renamed reference by its final path segment, but only when
+ * that basename is unique in the visible tree. This keeps historical chat
+ * references useful after a workspace or parent folder is renamed without
+ * guessing when two files share the same name.
+ */
+export function findUniqueNodeByBasename(tree: FileNode[], path: string): FileNode | null {
+  const basename = normalizePath(path).split('/').pop()?.trim();
+  if (!basename) return null;
+
+  let match: FileNode | null = null;
+  let ambiguous = false;
+  const visit = (nodes: FileNode[]) => {
+    for (const node of nodes) {
+      if (node.name === basename) {
+        if (match) {
+          ambiguous = true;
+          return;
+        }
+        match = node;
+      }
+      if (node.children?.length) visit(node.children);
+      if (ambiguous) return;
+    }
+  };
+  visit(tree);
+  return ambiguous ? null : match;
+}
+
+const RECOVERY_RESIDUE_SEGMENT_RE = /^(?:_?archives?|_?backups?|bak|fixtures?|harness|migration|smoke|tests?|tmp)(?:[_-].*)?$/i;
+
+function suffixOverlap(left: string, right: string): number {
+  const a = normalizePath(left).split('/').filter(Boolean);
+  const b = normalizePath(right).split('/').filter(Boolean);
+  let count = 0;
+  while (
+    count < a.length
+    && count < b.length
+    && a[a.length - 1 - count] === b[b.length - 1 - count]
+  ) count += 1;
+  return count;
+}
+
+/**
+ * Choose a deterministic active file from a complete workspace basename
+ * search. Historical chat often contains only `README.md`-style names. Prefer
+ * the candidate that preserves the longest supplied suffix, then live/shallow
+ * paths over archive/test residue. A genuine tie stays unresolved so the
+ * preview never opens an arbitrary file.
+ */
+export function findBestWorkspaceSearchMatch(
+  matches: FileSearchMatch[],
+  referencedPath: string,
+  expectedKind: 'file' | 'folder',
+): FileSearchMatch | null {
+  const basename = normalizePath(referencedPath).split('/').pop()?.trim();
+  if (!basename) return null;
+
+  const ranked = matches
+    .filter((match) => match.name === basename)
+    .filter((match) => match.is_dir === (expectedKind === 'folder'))
+    .map((match) => {
+      const relativeSegments = normalizePath(match.relative_dir || '.').split('/').filter(
+        (segment) => segment && segment !== '.',
+      );
+      return {
+        match,
+        overlap: suffixOverlap(referencedPath, match.path),
+        residue: relativeSegments.filter((segment) => RECOVERY_RESIDUE_SEGMENT_RE.test(segment)).length,
+        depth: relativeSegments.length + 1,
+      };
+    })
+    .sort((a, b) => (
+      b.overlap - a.overlap
+      || a.residue - b.residue
+      || a.depth - b.depth
+      || a.match.path.localeCompare(b.match.path)
+    ));
+
+  const best = ranked[0];
+  if (!best) return null;
+  const tied = ranked[1]
+    && ranked[1].overlap === best.overlap
+    && ranked[1].residue === best.residue
+    && ranked[1].depth === best.depth;
+  return tied ? null : best.match;
+}
+
+/** Preferred landing documents when a chat reference points to a directory. */
+export const DIRECTORY_LANDING_FILE_NAMES = [
+  '_overview.md',
+  '_index.md',
+  'README.md',
+  'SKILL.md',
+  'AGENTS.md',
+  'CLAUDE.md',
+  'index.md',
+  'index.html',
+  'index.ts',
+  'index.tsx',
+  'index.js',
+] as const;
+
+/**
+ * Choose a real file to preview for a directory reference. Project overview
+ * files come first because they are the directory entry points in this
+ * workspace; a directory with no landing document remains expanded in the
+ * Files panel instead of being opened as a fake one-line file.
+ */
+export function findDirectoryLandingFile(node: FileNode): FileNode | null {
+  if (!node.is_dir || !node.children?.length) return null;
+  for (const name of DIRECTORY_LANDING_FILE_NAMES) {
+    const candidate = node.children.find((child) => !child.is_dir && child.name === name);
+    if (candidate) return candidate;
   }
   return null;
 }

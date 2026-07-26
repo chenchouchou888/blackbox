@@ -17,7 +17,6 @@ import { useFileStore } from './stores/fileStore';
 import { useChatStore } from './stores/chatStore';
 import { useSessionStore } from './stores/sessionStore';
 import { useAgentStore } from './stores/agentStore';
-import { useGoalStore } from './stores/goalStore';
 import { usePlanStore } from './stores/planStore';
 import { useForkStore } from './stores/forkStore';
 import { useReviewStore } from './stores/reviewStore';
@@ -224,31 +223,6 @@ function App() {
       },
       refreshSessionIndex() {
         return useSessionStore.getState().fetchSessions();
-      },
-      getCurrentGoal() {
-        const tabId = useSessionStore.getState().selectedSessionId;
-        return tabId ? useGoalStore.getState().goals[tabId] || null : null;
-      },
-      createGoal(objective: string, tokenBudget?: number) {
-        const tabId = useSessionStore.getState().selectedSessionId;
-        if (!tabId) return { error: 'No active session' };
-        window.dispatchEvent(new CustomEvent('blackbox:goal-create', {
-          detail: { tabId, objective, tokenBudget },
-        }));
-        return { queued: true, tabId };
-      },
-      seedPausedGoalPreview(objective = 'Visual QA goal', tokenBudget = 50_000) {
-        const tabId = useSessionStore.getState().selectedSessionId;
-        if (!tabId) return { error: 'No active session' };
-        useGoalStore.getState().createGoal(tabId, objective, tokenBudget);
-        useGoalStore.getState().pauseGoal(tabId, 'interrupted');
-        return useGoalStore.getState().goals[tabId] || null;
-      },
-      clearGoalPreview() {
-        const tabId = useSessionStore.getState().selectedSessionId;
-        if (!tabId) return { cleared: false, reason: 'No active session' };
-        useGoalStore.getState().clearGoal(tabId);
-        return { cleared: true, tabId };
       },
       getCurrentPlan() {
         const tabId = useSessionStore.getState().selectedSessionId;
@@ -655,7 +629,7 @@ function App() {
           deleted: true,
           detachedFromBlackBox: true,
           session: sessionId,
-          sharedTranscriptPreserved: Boolean(session?.path),
+          privateTranscriptPreserved: Boolean(session?.path),
         };
       },
     };
@@ -696,7 +670,6 @@ function App() {
   useEffect(() => {
     useSessionStore.getState().loadCustomPreviewsFromDisk();
     useProviderStore.getState().load();
-    useGoalStore.getState().loadGoals();
     usePlanStore.getState().loadPlans();
     useForkStore.getState().loadForks();
     useReviewStore.getState().loadComments();

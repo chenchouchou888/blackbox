@@ -25,7 +25,7 @@ import { FindBar } from './FindBar';
 import { formatElapsedCompact } from '../../lib/elapsed-time';
 import { formatRetryDelaySeconds, isRateLimitRetry, type ApiRetryStatus } from '../../lib/api-retry';
 import { TaskLocationControl } from './TaskLocationControl';
-import { GoalBanner, GoalControl } from './GoalControl';
+import { GoalControl } from './GoalControl';
 import { ModeSelector } from './ModeSelector';
 import { LoopControl } from './LoopControl';
 import { WorkflowControl } from './WorkflowControl';
@@ -940,7 +940,6 @@ export function ChatPanel() {
         </button>
       </div>
 
-      <GoalBanner />
       <ForkBanner />
 
       <div className="flex flex-1 min-h-0 relative">
@@ -1227,6 +1226,7 @@ async function startDraftSession(folderPath: string) {
         cwd: folderPath,
         model: spawnConfig.model,
         auxiliary_model: spawnConfig.auxiliaryModel,
+        auxiliary_model_tier: spawnConfig.auxiliaryModelTier,
         session_id: preWarmId,
         thinking_level: spawnConfig.thinkingLevel,
         provider_id: spawnConfig.providerId || undefined,

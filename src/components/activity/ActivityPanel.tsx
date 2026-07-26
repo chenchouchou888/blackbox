@@ -4,7 +4,6 @@ import { bridge, type AutomationActivitySummary } from '../../lib/tauri-bridge';
 import { useT } from '../../lib/i18n';
 import { useActiveTab } from '../../stores/chatStore';
 import { useAgentStore, type AgentNode } from '../../stores/agentStore';
-import { useGoalStore } from '../../stores/goalStore';
 import { usePlanStore } from '../../stores/planStore';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -84,7 +83,6 @@ export function ActivityPanel() {
     tab.sessionMeta.stdinId && tab.sessionMeta.stdinReady,
   ));
   const plan = usePlanStore((state) => tabId ? state.plans[tabId] : undefined);
-  const goal = useGoalStore((state) => tabId ? state.goals[tabId] : undefined);
   const workflowRuns = useWorkflowStore((state) => (
     tabId ? state.liveRuns[tabId] ?? EMPTY_WORKFLOW_RUNS : EMPTY_WORKFLOW_RUNS
   ));
@@ -243,10 +241,10 @@ export function ActivityPanel() {
     <div data-testid="activity-panel" className="flex h-full flex-col bg-bg-chat">
       <div className="border-b border-border-subtle px-3 py-3">
         <div className="flex items-center gap-2">
-          <StatusDot tone={busy ? 'active' : goal?.waitReason ? 'waiting' : 'idle'} />
+          <StatusDot tone={busy ? 'active' : 'idle'} />
           <div className="min-w-0 flex-1">
             <div className="text-xs font-medium text-text-primary">
-              {busy ? t('activity.running') : goal?.waitReason ? t('activity.waiting') : t('activity.idle')}
+              {busy ? t('activity.running') : t('activity.idle')}
             </div>
             <div className="mt-0.5 truncate text-[10px] text-text-tertiary">
               {busy ? activityLabel : t('activity.currentTaskHint')}
@@ -286,20 +284,6 @@ export function ActivityPanel() {
                 ))}
               </div>
             </>
-          ) : <div className="text-[10px] text-text-tertiary">{t('activity.none')}</div>}
-        </Section>
-
-        <Section title="Goal" count={goal ? 1 : 0} active={goal?.status === 'active'}>
-          {goal ? (
-            <div className="rounded-md bg-bg-secondary/35 px-2 py-2">
-              <div className="flex items-start gap-2"><StatusDot tone={goal.status === 'completed' ? 'done' : goal.waitReason ? 'waiting' : goal.status === 'active' ? 'active' : 'idle'} />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[10px] leading-4 text-text-primary">{goal.objective}</div>
-                  <div className="mt-1 text-[9px] text-text-tertiary">{goal.turns} turns · {goal.tokensUsed.toLocaleString()} tokens</div>
-                  {goal.lastError && <div className="mt-1 text-[9px] text-error">{goal.lastError}</div>}
-                </div>
-              </div>
-            </div>
           ) : <div className="text-[10px] text-text-tertiary">{t('activity.none')}</div>}
         </Section>
 

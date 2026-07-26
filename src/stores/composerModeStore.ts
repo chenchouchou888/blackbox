@@ -8,7 +8,6 @@ import {
 export interface ComposerModeTabState {
   taskMode: TaskComposerMode | null;
   busyDelivery: BusyDeliveryMode;
-  goalBudget: string;
   workflowName: string;
   loopInterval: string;
 }
@@ -16,7 +15,6 @@ export interface ComposerModeTabState {
 export const DEFAULT_COMPOSER_MODE_TAB: Readonly<ComposerModeTabState> = Object.freeze({
   taskMode: null,
   busyDelivery: 'steer',
-  goalBudget: '',
   workflowName: '',
   loopInterval: '5m',
 });
@@ -26,7 +24,6 @@ interface ComposerModeStore {
   selectTaskMode: (tabId: string, mode: TaskComposerMode) => void;
   clearTaskMode: (tabId: string) => void;
   setBusyDelivery: (tabId: string, mode: BusyDeliveryMode) => void;
-  setGoalBudget: (tabId: string, budget: string) => void;
   setWorkflowName: (tabId: string, name: string) => void;
   setLoopInterval: (tabId: string, interval: string) => void;
   moveTab: (oldTabId: string, newTabId: string) => void;
@@ -65,10 +62,6 @@ export const useComposerModeStore = create<ComposerModeStore>()((set) => ({
 
   setBusyDelivery: (tabId, mode) => set((state) => ({
     tabs: updateTab(state.tabs, tabId, { busyDelivery: mode }),
-  })),
-
-  setGoalBudget: (tabId, budget) => set((state) => ({
-    tabs: updateTab(state.tabs, tabId, { goalBudget: budget.replace(/\D/g, '') }),
   })),
 
   setWorkflowName: (tabId, name) => set((state) => ({

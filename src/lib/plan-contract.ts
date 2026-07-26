@@ -41,9 +41,6 @@ export function normalizePlanItems(value: unknown): PersistentPlanItem[] {
     return { step, status, ...(activeForm ? { activeForm } : {}) };
   });
 
-  if (items.filter((item) => item.status === 'in_progress').length > 1) {
-    throw new RangeError('Plan may have at most one in-progress item.');
-  }
   return items;
 }
 
@@ -76,10 +73,4 @@ export function getPlanProgress(items: PersistentPlanItem[]): {
     total: items.length,
     inProgress: items.find((item) => item.status === 'in_progress'),
   };
-}
-
-export function isBlackBoxUpdatePlanTool(value: unknown): boolean {
-  if (typeof value !== 'string') return false;
-  const normalized = value.toLowerCase().replace(/-/g, '_');
-  return normalized === 'mcp__blackbox_plan__update_plan';
 }

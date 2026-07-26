@@ -166,12 +166,7 @@ impl TokenParser {
 }
 
 fn claude_config_root() -> Result<PathBuf, String> {
-    if let Some(root) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|value| !value.is_empty()) {
-        return Ok(PathBuf::from(root));
-    }
-    dirs::home_dir()
-        .map(|home| home.join(".claude"))
-        .ok_or_else(|| "Cannot determine Claude configuration directory".to_string())
+    crate::client_runtime::claude_config_dir()
 }
 
 fn canonical_or_original(path: &Path) -> PathBuf {

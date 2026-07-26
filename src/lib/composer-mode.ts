@@ -1,20 +1,18 @@
-import { MAX_GOAL_OBJECTIVE_LENGTH } from './goal-contract';
+import {
+  buildNativeGoalCommand,
+  NATIVE_GOAL_PROMPT_MAX_LENGTH,
+} from './native-goal';
 import {
   buildNativeLoopCommand,
   NATIVE_LOOP_PROMPT_MAX_LENGTH,
   validateNativeLoopInterval,
 } from './native-loop';
-import {
-  buildAutoWorkflowCommand,
-  buildNativeWorkflowCommand,
-  NATIVE_WORKFLOW_ARGS_MAX_LENGTH,
-} from './native-workflow';
+import { buildNativeWorkflowCommand, NATIVE_WORKFLOW_ARGS_MAX_LENGTH } from './native-workflow';
 
 export type TaskComposerMode = 'goal' | 'workflow' | 'loop';
 export type BusyDeliveryMode = 'steer' | 'queue';
 
 export interface TaskComposerOptions {
-  goalBudget: string;
   workflowName: string;
   workflowValid: boolean;
   loopInterval: string;
@@ -23,7 +21,6 @@ export interface TaskComposerOptions {
 export type TaskComposerError =
   | 'empty'
   | 'goal_too_long'
-  | 'goal_budget_invalid'
   | 'workflow_invalid'
   | 'workflow_input_too_long'
   | 'loop_prompt_too_long'
@@ -31,8 +28,7 @@ export type TaskComposerError =
   | 'loop_use_scheduled';
 
 export type TaskComposerSubmission =
-  | { kind: 'goal'; objective: string; tokenBudget?: number }
-  | { kind: 'workflow-auto'; command: string }
+  | { kind: 'goal'; command: string }
   | { kind: 'workflow'; workflowName: string; command: string }
   | { kind: 'loop'; command: string };
 
@@ -57,26 +53,10 @@ export function buildTaskComposerSubmission(
   if (!input) return { ok: false, error: 'empty' };
 
   if (mode === 'goal') {
-    if (input.length > MAX_GOAL_OBJECTIVE_LENGTH) {
+    if (input.length > NATIVE_GOAL_PROMPT_MAX_LENGTH) {
       return { ok: false, error: 'goal_too_long' };
     }
-    const budgetText = options.goalBudget.trim();
-    const tokenBudget = budgetText ? Number(budgetText) : undefined;
-    if (tokenBudget !== undefined && (
-      !Number.isSafeInteger(tokenBudget)
-      || tokenBudget < 1_000
-      || tokenBudget > 100_000_000
-    )) {
-      return { ok: false, error: 'goal_budget_invalid' };
-    }
-    return {
-      ok: true,
-      value: {
-        kind: 'goal',
-        objective: input,
-        ...(tokenBudget !== undefined ? { tokenBudget } : {}),
-      },
-    };
+    return { ok: true, value: { kind: 'goal', command: buildNativeGoalCommand(input) } };
   }
 
   if (mode === 'workflow') {
@@ -84,22 +64,7 @@ export function buildTaskComposerSubmission(
     if (input.length > NATIVE_WORKFLOW_ARGS_MAX_LENGTH) {
       return { ok: false, error: 'workflow_input_too_long' };
     }
-    // Auto is the default. It stays on the ordinary send path so the UI never
-    // creates a native Workflow run before the active runtime actually emits a
-    // Workflow/RunWorkflow tool use and its receipt.
-    if (!workflowName) {
-      try {
-        return {
-          ok: true,
-          value: {
-            kind: 'workflow-auto',
-            command: buildAutoWorkflowCommand(input),
-          },
-        };
-      } catch {
-        return { ok: false, error: 'workflow_input_too_long' };
-      }
-    }
+    if (!workflowName) return { ok: false, error: 'workflow_invalid' };
     if (!options.workflowValid) return { ok: false, error: 'workflow_invalid' };
     try {
       return {

@@ -94,8 +94,8 @@ describe('Claude runtime command discovery', () => {
       execution: 'session',
     };
     const uiOwned: UnifiedCommand = {
-      name: '/codex-goal',
-      description: 'Black Box Goal',
+      name: '/todos',
+      description: 'Black Box Plan view',
       source: 'builtin',
       category: 'builtin',
       has_args: true,
@@ -104,7 +104,7 @@ describe('Claude runtime command discovery', () => {
     };
     const merged = mergeRuntimeCommands([compact, stale, uiOwned], runtime);
     expect(merged.some((command) => command.name === '/removed-command')).toBe(false);
-    expect(merged.some((command) => command.name === '/codex-goal')).toBe(true);
+    expect(merged.some((command) => command.name === '/todos')).toBe(true);
   });
 
   it('keeps a system:init inventory when the slower filesystem fetch finishes later', async () => {

@@ -1,7 +1,7 @@
 {
   "name": "blackbox",
   "private": true,
-  "version": "0.14.12",
+  "version": "0.14.14",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -21,8 +21,6 @@
     "test:extension-navigation-smoke": "bash scripts/run-isolated.sh node scripts/extension-navigation-smoke.mjs",
     "test:resume-reliability-smoke": "bash scripts/run-isolated.sh node scripts/resume-reliability-smoke.mjs",
     "test:native-close-resume-smoke": "bash scripts/run-isolated.sh node scripts/native-close-resume-smoke.mjs",
-    "test:plan-lifecycle-smoke": "bash scripts/run-isolated.sh node scripts/plan-lifecycle-smoke.mjs",
-    "test:goal-lifecycle-smoke": "bash scripts/run-isolated.sh node scripts/goal-lifecycle-smoke.mjs",
     "test:fork-lifecycle-smoke": "bash scripts/run-isolated.sh node scripts/fork-lifecycle-smoke.mjs",
     "test:plugin-subagent-smoke": "bash scripts/run-isolated.sh node scripts/plugin-subagent-smoke.mjs",
     "test:agent-team-smoke": "bash scripts/run-isolated.sh node scripts/agent-team-smoke.mjs",

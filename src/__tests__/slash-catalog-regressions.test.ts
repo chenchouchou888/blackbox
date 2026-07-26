@@ -16,7 +16,6 @@ describe('slash command discovery', () => {
       '/auto',
       '/bypass',
       '/code',
-      '/codex-goal',
       '/manual',
       '/todos',
     ]) expect(catalogue).toContain(`\"${command}\"`);
@@ -24,6 +23,7 @@ describe('slash command discovery', () => {
     for (const nativeCommand of ['/goal', '/loop', '/agents', '/workflows']) {
       expect(catalogue).not.toContain(`\"${nativeCommand}\"`);
     }
+    expect(catalogue).not.toContain('codex-goal');
     expect(catalogue).toContain('owner: "blackbox"');
     expect(catalogue).toContain('availability: "available"');
   });

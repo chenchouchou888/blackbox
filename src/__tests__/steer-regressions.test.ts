@@ -15,7 +15,7 @@ describe('live steer regressions', () => {
   it('sends guidance directly to the active stdin without starting a new turn', () => {
     const gate = inputBar.indexOf('const canSteerNow =');
     const liveSend = inputBar.indexOf('await bridge.sendStdin(existingStdinId, text);', gate);
-    const normalTurn = inputBar.indexOf("useGoalStore.getState().markTurnStarted(tabId, 'user');");
+    const normalTurn = inputBar.indexOf('// Normal path: show user message immediately');
 
     expect(gate).toBeGreaterThan(-1);
     expect(liveSend).toBeGreaterThan(gate);

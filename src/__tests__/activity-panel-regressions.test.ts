@@ -57,13 +57,13 @@ describe('long-task activity panel', () => {
 
   it('aggregates the durable progress authorities instead of inventing a second runtime', () => {
     expect(activityPanel).toContain('usePlanStore');
-    expect(activityPanel).toContain('useGoalStore');
     expect(activityPanel).toContain('useWorkflowStore');
     expect(activityPanel).toContain('useAgentStore');
     expect(activityPanel).toContain('useLoopStore');
     expect(activityPanel).toContain('bridge.listAutomationActivitySummaries()');
     expect(activityPanel).toContain('getPlanProgress(plan.items)');
-    expect(activityPanel).toContain('<Section title="Goal"');
+    expect(activityPanel).not.toContain('useGoalStore');
+    expect(activityPanel).not.toContain('<Section title="Goal"');
     expect(activityPanel).not.toContain('Goal / Go');
   });
 
@@ -130,7 +130,7 @@ describe('long-task activity panel', () => {
   it('keeps raw outputs and sources subordinate to actionable task state', () => {
     expect(activityPanel).toContain('run.phases.map');
     expect(activityPanel).toContain('task.activeForm || task.subject');
-    expect(activityPanel).toContain('goal.waitReason');
+    expect(activityPanel).not.toContain('goal.waitReason');
     expect(activityPanel).not.toContain('Sources');
     expect(activityPanel).not.toContain('输出文件');
   });

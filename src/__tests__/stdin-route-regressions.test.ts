@@ -109,13 +109,14 @@ describe('stdin route regressions', () => {
     expect(streamProcessorSource).toContain('adoptCliSessionIdentity(tabId, cliSessionId, stdinId)');
   });
 
-  it('de-duplicates result frames after stripping Goal control metadata', () => {
+  it('de-duplicates result frames after presentation sanitization', () => {
     expect(streamProcessorSource).toContain('sanitizeAssistantTextForDisplay(msg.result)');
     expect(streamProcessorSource).toContain('m.content === bgResultDisplayText');
   });
 
-  it('pauses an in-flight Goal when its foreground or background process exits', () => {
-    expect(streamProcessorSource.match(/pauseGoalForProcessExit\(tabId\);/g)).toHaveLength(2);
+  it('does not attach the removed Black Box Goal lifecycle to process exits', () => {
+    expect(streamProcessorSource).not.toContain('pauseGoalForProcessExit');
+    expect(streamProcessorSource).not.toContain('goal-continuation');
   });
 
   it('post-spawn metadata follows draft promotion to the current stdin owner', () => {

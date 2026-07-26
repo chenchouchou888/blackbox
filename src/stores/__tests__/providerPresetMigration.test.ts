@@ -11,9 +11,8 @@ function provider(overrides: Partial<ApiProvider>): ApiProvider {
     baseUrl: 'https://example.invalid',
     apiFormat: 'anthropic',
     modelMappings: [],
-    credentialRef: 'provider-api-key:preset-provider',
     credentialHint: '•••• 1234',
-    credentialState: 'keychain',
+    credentialState: 'local_file',
     proxyUrl: 'http://127.0.0.1:7890',
     revision: 7,
     createdAt: 10,
@@ -183,7 +182,7 @@ describe('known preset default migration', () => {
     });
   });
 
-  it('upgrades the development MiniMax snapshot without changing credential metadata', () => {
+  it('upgrades the development MiniMax snapshot without changing local credential metadata', () => {
     const legacy = provider({
       preset: 'minimax',
       baseUrl: 'https://api.minimaxi.com/anthropic',
@@ -211,7 +210,6 @@ describe('known preset default migration', () => {
         { tier: 'haiku', providerModel: 'MiniMax-M2.5' },
       ],
       extraEnv: {},
-      credentialRef: legacy.credentialRef,
       credentialHint: legacy.credentialHint,
       credentialState: legacy.credentialState,
       proxyUrl: legacy.proxyUrl,

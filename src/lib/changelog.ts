@@ -19,6 +19,42 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.14.14',
+    date: '2026-07-26',
+    highlights: {
+      zh: [
+        '移除 Black Box 自建的 Plan 与网页检索 MCP 替代层；WebSearch、WebFetch、Task/Plan 状态全部直接来自当前 Claude Code 运行时',
+        'Goal、Loop 与 Workflow 只在 Claude Code 实际公布对应命令或工具时启用，Black Box 不再维护另一套 Goal 生命周期、预算或自动编排语义',
+        '文件引用会先在完整工作区中消歧再打开；目录结构文本、截断结果和重名文件不会再被误当成可预览文件',
+        '运行时没有公布 Grep 或 Glob 时保持原样，不注入、不模拟，也不通过 MCP 强行补回',
+      ],
+      en: [
+        'Removes Black Box replacements for Plan and web retrieval; WebSearch, WebFetch, and Task/Plan state now come directly from the active Claude Code runtime',
+        'Enables Goal, Loop, and Workflow only when Claude Code advertises the matching command or tool, without a second Goal lifecycle, budget, or auto-orchestration contract',
+        'Resolves file references against the complete workspace before opening them, while rejecting directory-tree text, truncated results, and ambiguous duplicate names',
+        'Leaves Grep and Glob absent when the runtime does not advertise them instead of injecting, simulating, or restoring them through MCP',
+      ],
+    },
+  },
+  {
+    version: '0.14.13',
+    date: '2026-07-26',
+    highlights: {
+      zh: [
+        'Black Box 现在使用独立的 Claude 配置根与会话存储；首次启动只迁移已由 Black Box 跟踪的历史会话，不再与 TOKENICODE 共用运行状态',
+        '恢复 Claude Code 原生 WebSearch、WebFetch、Read 与 Agent 调度，辅助模型只使用 CLI 支持的档位别名，并按运行时实际工具清单展示能力',
+        '修复图片工具结果在 OpenAI/Gemini 兼容通道中的保真传递、文件路径预览、结构树误识别和长任务组菜单的视口自适应交互',
+        'Provider 凭据改为 Black Box 私有、仅当前用户可读的本地配置，避免 macOS 钥匙串重复授权弹窗',
+      ],
+      en: [
+        'Black Box now uses an independent Claude configuration root and session store; first launch migrates only conversations already tracked by Black Box instead of sharing runtime state with TOKENICODE',
+        'Restores native Claude Code WebSearch, WebFetch, Read, and Agent routing, constrains auxiliary models to CLI-supported tiers, and reflects the runtime tool inventory exactly',
+        'Preserves image tool results through OpenAI/Gemini-compatible providers and fixes file-path previews, structure-tree misclassification, and viewport-aware task-group menus',
+        'Stores provider credentials in a private owner-only Black Box configuration file to avoid recurring macOS Keychain authorization prompts',
+      ],
+    },
+  },
+  {
     version: '0.14.12',
     date: '2026-07-23',
     highlights: {

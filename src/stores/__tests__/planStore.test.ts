@@ -33,14 +33,14 @@ describe('planStore', () => {
     expect(usePlanStore.getState().setPlan('thread-1', second.items).revision).toBe(2);
   });
 
-  it('accepts the built-in update_plan MCP source', () => {
+  it('accepts Claude native Task state as the Plan source', () => {
     const plan = usePlanStore.getState().setPlan(
       'thread-1',
       [{ step: 'Use the real tool', status: 'in_progress' }],
-      'Started through MCP',
-      'update_plan',
+      undefined,
+      'native_tasks',
     );
-    expect(plan).toMatchObject({ source: 'update_plan', explanation: 'Started through MCP' });
+    expect(plan).toMatchObject({ source: 'native_tasks' });
   });
 
   it('moves a draft Plan to the real CLI thread id', () => {
@@ -68,10 +68,7 @@ describe('planStore', () => {
       },
       bad: {
         threadId: 'bad', source: 'todo', revision: 1,
-        items: [
-          { step: 'one', status: 'in_progress' },
-          { step: 'two', status: 'in_progress' },
-        ],
+        items: [{ step: 'one', status: 'unknown' }],
         createdAt: 1, updatedAt: 2,
       },
     });
@@ -82,8 +79,7 @@ describe('planStore', () => {
 
   it('does not accept an invalid model-authored update', () => {
     expect(() => usePlanStore.getState().setPlan('thread-1', [
-      { step: 'one', status: 'in_progress' },
-      { step: 'two', status: 'in_progress' },
+      { step: 'one', status: 'unknown' },
     ])).toThrow(RangeError);
     expect(usePlanStore.getState().plans['thread-1']).toBeUndefined();
   });

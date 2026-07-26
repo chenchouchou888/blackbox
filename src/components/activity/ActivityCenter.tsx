@@ -9,7 +9,6 @@ import {
   type ThreadActivityRow,
 } from '../../lib/global-task-activity';
 import { isSessionBusy, useChatStore } from '../../stores/chatStore';
-import { useGoalStore } from '../../stores/goalStore';
 import { useLoopStore } from '../../stores/loopStore';
 import { usePlanStore } from '../../stores/planStore';
 import { useSessionStore } from '../../stores/sessionStore';
@@ -44,13 +43,12 @@ const STATUS_CLASS: Readonly<Record<TaskActivityStatus, string>> = {
 };
 
 const DETAIL_LABEL: Readonly<Record<TaskActivityDetailKind, string>> = {
-  goal: 'Goal',
   plan: 'Plan',
   workflow: 'Workflow',
   loop: 'Loop',
 };
 
-const DETAIL_ORDER: readonly TaskActivityDetailKind[] = ['goal', 'plan', 'workflow', 'loop'];
+const DETAIL_ORDER: readonly TaskActivityDetailKind[] = ['plan', 'workflow', 'loop'];
 
 function formatTime(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '—';
@@ -81,9 +79,6 @@ function StatusBadge({ status }: { status: TaskActivityStatus }) {
 }
 
 function DetailBody({ detail }: { detail: TaskActivityDetail }) {
-  if (detail.kind === 'goal') {
-    return <p className="mt-1 line-clamp-3 text-[11px] leading-5 text-text-muted">{detail.objective}</p>;
-  }
   if (detail.kind === 'plan') {
     return (
       <div className="mt-1 text-[11px] leading-5 text-text-muted">
@@ -154,7 +149,6 @@ export function ActivityCenter({
   const customPreviews = useSessionStore((state) => state.customPreviews);
   const runningSessions = useSessionStore((state) => state.runningSessions);
   const tabs = useChatStore((state) => state.tabs);
-  const goals = useGoalStore((state) => state.goals);
   const plans = usePlanStore((state) => state.plans);
   const workflowRuns = useWorkflowStore((state) => state.liveRuns);
   const loopJobs = useLoopStore((state) => state.jobs);
@@ -187,12 +181,11 @@ export function ActivityCenter({
 
   const snapshot = useMemo(() => buildGlobalTaskActivity({
     threads: threadSources,
-    goals,
     plans,
     workflowRuns,
     loopJobs,
     automations,
-  }), [automations, goals, loopJobs, plans, threadSources, workflowRuns]);
+  }), [automations, loopJobs, plans, threadSources, workflowRuns]);
 
   const activeCount = snapshot.threads.filter((row) => (
     ['waiting_user', 'running', 'queued', 'resume_pending'].includes(row.status)
@@ -214,7 +207,7 @@ export function ActivityCenter({
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold text-text-primary">全局任务中心</h1>
           <p className="mt-1 text-xs leading-5 text-text-tertiary">
-            每个会话只占一行；Goal、Plan、Workflow 与 Loop 在行内展开查看。
+            每个会话只占一行；Plan、Workflow 与 Loop 在行内展开查看。
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs text-text-muted">
@@ -276,7 +269,7 @@ export function ActivityCenter({
             })}
             {snapshot.threads.length === 0 && (
               <div className="rounded-xl border border-dashed border-border-subtle px-6 py-12 text-center text-sm text-text-tertiary">
-                暂无 Goal、Plan、Workflow、Loop 或运行中的会话。
+                暂无 Plan、Workflow、Loop 或运行中的会话。
               </div>
             )}
           </div>

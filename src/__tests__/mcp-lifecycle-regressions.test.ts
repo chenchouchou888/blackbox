@@ -10,7 +10,7 @@ const ui = readFileSync(resolve(__dirname, '../components/settings/McpTab.tsx'),
 
 describe('MCP lifecycle regressions', () => {
   it('resolves Claude config dir and all three scopes in the backend', () => {
-    expect(backend).toContain('CLAUDE_CONFIG_DIR');
+    expect(backend).toContain('client_runtime::claude_config_dir()');
     expect(backend).toContain('Self::Local => 3');
     expect(backend).toContain('Self::Project => 2');
     expect(backend).toContain('Self::User => 1');
@@ -22,8 +22,8 @@ describe('MCP lifecycle regressions', () => {
     expect(backend).toContain('PendingApproval | McpConnectionStatus::Rejected');
     expect(libBackend).toContain('mcp_manager::effective_mcp_servers(cwd)');
     expect(libBackend).toContain('build_mcp_scratch_config(');
-    expect(libBackend).toContain('&auxiliary_model');
-    expect(libBackend).toContain('"blackbox_web".to_string()');
+    expect(libBackend).not.toContain('"blackbox_plan".to_string()');
+    expect(libBackend).not.toContain('"blackbox_web".to_string()');
   });
 
   it('delegates OAuth credentials to Claude CLI instead of storing secrets', () => {
@@ -39,6 +39,7 @@ describe('MCP lifecycle regressions', () => {
     expect(ui).toContain('<option value="project"');
     expect(ui).toContain("server.status === 'pendingApproval'");
     expect(store).toContain('recordRuntimeServers');
+    expect(store).toContain('runtimeTools: [...new Set(tools)]');
     expect(store).toContain('const prefix = `mcp__${server.name}__`');
   });
 

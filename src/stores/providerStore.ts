@@ -20,11 +20,11 @@ export interface ApiProvider {
   baseUrl: string;
   apiFormat: ProviderApiFormat;
   authScheme?: ProviderAuthScheme;
-  /** Transient unsaved input only. Schema v2 never returns or persists it. */
+  /** Transient input. The backend persists it locally but never returns it to the UI. */
   apiKey?: string;
   credentialRef?: string;
   credentialHint?: string;
-  credentialState?: 'missing' | 'legacy_plaintext' | 'keychain';
+  credentialState?: 'missing' | 'local_file';
   revision?: number;
   modelMappings: ModelMapping[];
   extraEnv?: Record<string, string>;
@@ -41,7 +41,6 @@ interface ProviderState {
 
   load: () => Promise<void>;
   flushSave: () => Promise<void>;
-  migrateLegacyCredentials: () => Promise<void>;
   addProvider: (p: Omit<ApiProvider, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateProvider: (id: string, patch: Partial<ApiProvider>) => void;
   deleteProvider: (id: string) => Promise<void>;
@@ -342,7 +341,7 @@ function enqueueProviderSave(
     const capturedActiveProviderId = activeProviderId;
     const snapshots = new Map(providers.map((provider) => [provider.id, provider]));
     const data: ProvidersFile = {
-      version: 2,
+      version: 3,
       activeProviderId,
       providers,
     };
@@ -466,17 +465,6 @@ export const useProviderStore = create<ProviderState>()((set, get) => ({
     } finally {
       if (_flushPromise === flushTask) _flushPromise = null;
     }
-  },
-
-  migrateLegacyCredentials: async () => {
-    clearTimeout(_saveTimer);
-    _saveTimer = undefined;
-    await get().flushSave();
-    const migrated = await bridge.migrateLegacyProviderCredentials();
-    set({
-      providers: migrated.providers as ApiProvider[],
-      activeProviderId: migrated.activeProviderId,
-    });
   },
 
   addProvider: (p) => {

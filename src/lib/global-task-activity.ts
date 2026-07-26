@@ -7,7 +7,7 @@ export type TaskActivityStatus =
   | 'paused'
   | 'resume_pending';
 
-export type TaskActivityDetailKind = 'goal' | 'plan' | 'workflow' | 'loop';
+export type TaskActivityDetailKind = 'plan' | 'workflow' | 'loop';
 
 export interface ThreadActivitySource {
   threadId: string;
@@ -15,20 +15,6 @@ export interface ThreadActivitySource {
   updatedAt: number;
   running?: boolean;
   waitingFor?: 'question' | 'permission' | 'plan_review';
-}
-
-export interface GoalActivitySource {
-  threadId: string;
-  objective: string;
-  status: 'active' | 'paused' | 'completed' | 'blocked' | 'budget_limited';
-  waitReason?:
-    | 'interrupted'
-    | 'plan_only'
-    | 'no_tool_call'
-    | 'needs_resume'
-    | 'awaiting_user'
-    | 'turn_failed';
-  updatedAt: number;
 }
 
 export interface PlanActivitySource {
@@ -88,11 +74,6 @@ interface ActivityDetailBase {
   updatedAt: number;
 }
 
-export interface GoalActivityDetail extends ActivityDetailBase {
-  kind: 'goal';
-  objective: string;
-}
-
 export interface PlanActivityDetail extends ActivityDetailBase {
   kind: 'plan';
   completed: number;
@@ -115,7 +96,6 @@ export interface LoopActivityDetail extends ActivityDetailBase {
 }
 
 export type TaskActivityDetail =
-  | GoalActivityDetail
   | PlanActivityDetail
   | WorkflowActivityDetail
   | LoopActivityDetail;
@@ -148,7 +128,6 @@ export interface AutomationActivityRow {
 
 export interface GlobalTaskActivityInput {
   threads: readonly ThreadActivitySource[];
-  goals: Readonly<Record<string, GoalActivitySource>>;
   plans: Readonly<Record<string, PlanActivitySource>>;
   workflowRuns: Readonly<Record<string, readonly WorkflowActivitySource[]>>;
   loopJobs: readonly LoopActivitySource[];
@@ -175,7 +154,6 @@ const STATUS_PRIORITY: Readonly<Record<Exclude<TaskActivityStatus, 'paused' | 'r
 };
 
 const DETAIL_KIND_PRIORITY: Readonly<Record<TaskActivityDetailKind, number>> = {
-  goal: 4,
   plan: 3,
   workflow: 2,
   loop: 1,
@@ -215,21 +193,6 @@ export function summarizeTaskActivityStatuses(
     paused,
     resumePending,
   };
-}
-
-function goalStatus(
-  goal: GoalActivitySource,
-  threadRunning: boolean,
-): TaskActivityStatus {
-  if (goal.status === 'completed') return 'completed';
-  if (goal.waitReason === 'interrupted' || goal.waitReason === 'needs_resume') {
-    return 'resume_pending';
-  }
-  if (goal.waitReason === 'turn_failed') return 'failed';
-  if (goal.waitReason) return 'waiting_user';
-  if (goal.status === 'blocked' || goal.status === 'budget_limited') return 'failed';
-  if (goal.status === 'paused') return 'paused';
-  return threadRunning ? 'running' : 'queued';
 }
 
 function planStatus(
@@ -298,20 +261,6 @@ export function buildGlobalTaskActivity(
   for (const thread of input.threads) {
     if (thread.waitingFor) ensureRow(thread.threadId).statuses.push('waiting_user');
     if (thread.running) ensureRow(thread.threadId).statuses.push('running');
-  }
-
-  for (const [threadId, goal] of Object.entries(input.goals)) {
-    const status = goalStatus(goal, Boolean(sources.get(threadId)?.running));
-    const row = ensureRow(threadId);
-    row.statuses.push(status);
-    row.details.push({
-      id: `goal:${threadId}`,
-      kind: 'goal',
-      label: 'Goal',
-      status,
-      updatedAt: goal.updatedAt,
-      objective: goal.objective,
-    });
   }
 
   for (const [threadId, plan] of Object.entries(input.plans)) {

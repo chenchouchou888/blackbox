@@ -26,9 +26,10 @@ export interface StartSessionParams {
   prompt: string;
   cwd: string;
   model?: string;
-  /** Provider-resolved lightweight model used by every subagent and the
-   *  isolated Black Box web-retrieval process. Required for normal app spawns. */
+  /** Provider-resolved lightweight model used by every subagent. */
   auxiliary_model?: string;
+  /** Native Agent tool enum: haiku | sonnet | opus | fable. */
+  auxiliary_model_tier?: string;
   /** Desk-generated process key (stdinId) — used as key in Rust StdinManager/ProcessManager.
    *  NOT the Claude CLI session UUID (that comes back as SessionInfo.cli_session_id). */
   session_id?: string;
@@ -500,11 +501,11 @@ export interface ProvidersFile {
     baseUrl: string;
     apiFormat: ProviderApiFormat;
     authScheme?: ProviderAuthScheme;
-    /** Transient input only. The backend never returns or persists this field in schema v2. */
+    /** Transient input. The backend persists it locally but never returns it to the UI. */
     apiKey?: string;
     credentialRef?: string;
     credentialHint?: string;
-    credentialState?: 'missing' | 'legacy_plaintext' | 'keychain';
+    credentialState?: 'missing' | 'local_file';
     revision?: number;
     modelMappings: { tier: string; providerModel: string }[];
     extraEnv?: Record<string, string>;
@@ -1140,13 +1141,6 @@ export const bridge = {
   importSessionOrganization: (path: string) =>
     invoke<SessionOrganizationReport>('import_session_organization', { path }),
 
-  // Thread-scoped persistent Goals (persisted to ~/.blackbox/goals.json)
-  loadGoals: () =>
-    invoke<Record<string, unknown>>('load_goals'),
-
-  saveGoals: (data: Record<string, unknown>) =>
-    invoke<void>('save_goals', { data }),
-
   // Thread-scoped persistent Plans (persisted to ~/.blackbox/plans.json)
   loadPlans: () =>
     invoke<Record<string, unknown>>('load_plans').catch(() => ({})),
@@ -1179,9 +1173,6 @@ export const bridge = {
 
   saveProviders: (data: ProvidersFile) =>
     invoke<ProvidersFile>('save_providers', { data }),
-
-  migrateLegacyProviderCredentials: () =>
-    invoke<ProvidersFile>('migrate_legacy_provider_credentials'),
 
   clearProviderCredential: (providerId: string) =>
     invoke<ProvidersFile>('clear_provider_credential', { providerId }),

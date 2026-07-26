@@ -12,6 +12,7 @@ function request() {
     cwd: '/tmp/project',
     model: 'claude-haiku-4-5-20251001',
     auxiliaryModel: 'claude-sonnet-5',
+    auxiliaryModelTier: 'sonnet',
     providerId: 'provider',
     timeoutMs: 10,
     pollIntervalMs: 1,

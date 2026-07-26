@@ -1294,11 +1294,23 @@ fn read_cli_pin(path: &Path) -> Option<CliPin> {
 fn write_cli_pin(path: &Path, pin: &CliPin) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {}", e))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| format!("Failed to protect CLI pin directory: {}", e))?;
+        }
     }
     let json = serde_json::to_string_pretty(pin).map_err(|e| format!("JSON error: {}", e))?;
     let temp_path = path.with_extension(format!("json.tmp-{}", std::process::id()));
     std::fs::write(&temp_path, json)
         .map_err(|e| format!("Failed to write temporary pin file: {}", e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&temp_path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("Failed to protect temporary CLI pin: {}", e))?;
+    }
     std::fs::rename(&temp_path, path).map_err(|e| {
         let _ = std::fs::remove_file(&temp_path);
         format!("Failed to activate CLI pin: {}", e)
@@ -1771,6 +1783,22 @@ mod tests {
         .unwrap();
         let marker = read_cli_pin(&current).unwrap();
         assert!(marker.path.is_empty());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&current).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            assert_eq!(
+                std::fs::metadata(current.parent().unwrap())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o700
+            );
+        }
     }
 
     #[cfg(not(target_os = "windows"))]

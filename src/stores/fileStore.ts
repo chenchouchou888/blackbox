@@ -2,7 +2,12 @@ import { create } from 'zustand';
 import { bridge, FileNode, RecentProject } from '../lib/tauri-bridge';
 import {
   computeRevealExpansions,
+  DIRECTORY_LANDING_FILE_NAMES,
+  findBestWorkspaceSearchMatch,
+  findDirectoryLandingFile,
   findNodeByPath,
+  findUniqueNodeByBasename,
+  normalizeFileReferencePath,
   parseFileReference,
   reconcilePathToRoot,
   type FileReferenceLocation,
@@ -242,7 +247,7 @@ export const useFileStore = create<FileState>()((set, get) => ({
         } catch {
           // File read failed — might be a directory. Try common index files.
           const dirPath = path.replace(/\/$/, '');
-          const candidates = ['SKILL.md', 'README.md', 'index.md', 'index.html', 'index.ts', 'index.tsx', 'index.js'];
+          const candidates = [...DIRECTORY_LANDING_FILE_NAMES];
           let found = false;
           for (const file of candidates) {
             if (get().selectedFile !== path) break; // user navigated away
@@ -475,8 +480,53 @@ export const useFileStore = create<FileState>()((set, get) => ({
     }
 
     const rootPath = get().rootPath;
-    const target = reconcilePathToRoot(parsedPath, rootPath);
-    const toExpand = computeRevealExpansions(target, rootPath, parsed.kind === 'folder');
+    let target = reconcilePathToRoot(parsedPath, rootPath);
+    let targetNode = findNodeByPath(get().tree, target);
+
+    // Historical messages can outlive workspace/parent-folder renames, and a
+    // bare filename is commonly deeper than the bounded startup tree. Ask the
+    // backend for a complete basename search before considering the visible
+    // tree. Archive/test residue ranks below a unique active path.
+    if (!targetNode) {
+      let deepSearchFailed = false;
+      try {
+        const basename = normalizeFileReferencePath(target).split('/').pop() || '';
+        const response = basename && rootPath
+          ? await bridge.searchFileTree(rootPath, basename, true, 500)
+          : null;
+        const recovered = response && !response.truncated
+          ? findBestWorkspaceSearchMatch(response.matches, target, parsed.kind)
+          : null;
+        if (recovered) {
+          target = recovered.path;
+          targetNode = {
+            name: recovered.name,
+            path: recovered.path,
+            is_dir: recovered.is_dir,
+            children: recovered.is_dir ? [] : null,
+          };
+        }
+      } catch {
+        deepSearchFailed = true;
+      }
+
+      // Offline/backend failure fallback: the visible tree is safe only when
+      // it contains exactly one basename match.
+      if (!targetNode && deepSearchFailed) {
+        const recovered = findUniqueNodeByBasename(get().tree, target);
+        if (recovered) {
+          target = recovered.path;
+          targetNode = recovered;
+        }
+      }
+    }
+
+    // Never feed an unresolved reference into the preview. That was the source
+    // of the one-line "// Error loading file" tab for bare historical names.
+    if (!targetNode) return false;
+
+    const targetIsDirectory = targetNode?.is_dir || parsed.kind === 'folder';
+    const toExpand = computeRevealExpansions(target, rootPath, targetIsDirectory);
 
     // Expand sequentially so every depth-boundary node can hydrate before its
     // descendant is searched. This supports paths deeper than readFileTree's
@@ -496,7 +546,7 @@ export const useFileStore = create<FileState>()((set, get) => ({
       }
     }
 
-    const targetNode = findNodeByPath(get().tree, target);
+    targetNode = findNodeByPath(get().tree, target) ?? targetNode;
     if (targetNode?.is_dir) {
       const expanded = new Set(get().expandedFolders);
       expanded.add(target);
@@ -504,12 +554,28 @@ export const useFileStore = create<FileState>()((set, get) => ({
     }
     set({ revealTarget: target });
 
-    await get().selectFile(target, {
+    const location = {
       ...(parsed.line ? { line: parsed.line } : {}),
       ...(parsed.endLine ? { endLine: parsed.endLine } : {}),
       ...(parsed.column ? { column: parsed.column } : {}),
       ...(parsed.anchor ? { anchor: parsed.anchor } : {}),
-    });
+    };
+
+    if (targetNode?.is_dir) {
+      const landingFile = findDirectoryLandingFile(targetNode);
+      if (landingFile) {
+        await get().selectFile(landingFile.path, location);
+      }
+      // Directories without a landing document stay expanded in the Files
+      // panel. Never feed a directory path into the text-file preview.
+      return true;
+    }
+
+    // A syntactically explicit folder that is not present in the loaded tree
+    // should still never become a fake one-line "// Error loading file" tab.
+    if (parsed.kind === 'folder') return true;
+
+    await get().selectFile(target, location);
     return true;
   },
 

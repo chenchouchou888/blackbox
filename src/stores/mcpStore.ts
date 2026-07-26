@@ -22,6 +22,8 @@ interface RuntimeMcpServer {
 
 interface McpState {
   servers: McpServerRecord[];
+  /** Exact native + MCP tool inventory from the latest Claude system:init. */
+  runtimeTools: string[];
   isLoading: boolean;
   isChecking: boolean;
   editingServer: string | null;
@@ -86,6 +88,7 @@ function preserveRuntimeState(
 
 export const useMcpStore = create<McpState>()((set, get) => ({
   servers: [],
+  runtimeTools: [],
   isLoading: false,
   isChecking: false,
   editingServer: null,
@@ -196,6 +199,7 @@ export const useMcpStore = create<McpState>()((set, get) => ({
         .map((server) => [server.name, runtimeStatus(server.status)]),
     );
     set((state) => ({
+      runtimeTools: [...new Set(tools)],
       servers: state.servers.map((server) => {
         if (!server.effective) return server;
         const prefix = `mcp__${server.name}__`;

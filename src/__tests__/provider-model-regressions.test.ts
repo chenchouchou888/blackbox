@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   captureSpawnConfiguration,
+  detectResumeConfigurationSwitch,
   envFingerprint,
   getSpawnConfigurationErrorMessage,
   spawnConfigHash,
@@ -99,16 +100,16 @@ describe('provider editing regressions', () => {
     expect(quickSelector).not.toContain('{provider.apiKey}');
   });
 
-  it('keeps schema-v2 credentials out of exports and requires an explicit legacy migration confirmation', () => {
+  it('keeps locally stored credentials out of exports and removes Keychain migration UX', () => {
     const exportBlock = apiConfig.slice(
       apiConfig.indexOf('export function exportProvider'),
       apiConfig.indexOf('export function parseAndValidate'),
     );
     expect(exportBlock).not.toContain('provider.apiKey');
-    expect(providerManager).toContain('legacyCredentialCount');
-    expect(providerManager).toContain('migrationConfirm');
-    expect(providerManager).toContain('await migrateLegacyCredentials()');
-    expect(providerStore).toContain('migrateLegacyProviderCredentials');
+    expect(providerManager).not.toContain('legacyCredentialCount');
+    expect(providerManager).not.toContain('migrationConfirm');
+    expect(providerManager).not.toContain('migrateLegacyCredentials');
+    expect(providerStore).toContain('version: 3');
     expect(providerStore).toContain('credentialRef: persisted.credentialRef');
   });
 
@@ -122,6 +123,79 @@ describe('provider editing regressions', () => {
     expect(providerManager).not.toContain('ccswitchNotice');
     expect(addProviderMenu).not.toContain('onAddCustom');
     expect(addProviderMenu).not.toContain('onImport');
+  });
+});
+
+describe('stopped-session provider/model resume compatibility', () => {
+  it('detects a provider switch even after the live stdin route is gone', () => {
+    expect(detectResumeConfigurationSwitch(
+      {
+        providerId: 'opus-route',
+        model: 'claude-opus-4-8',
+        envFingerprint: '{"activeProviderId":"opus-route","providerRevision":1}',
+      },
+      {
+        providerId: 'discount-route',
+        model: 'claude-fable-5',
+        envFingerprint: '{"activeProviderId":"discount-route","providerRevision":1}',
+      },
+    )).toEqual({
+      providerSwitched: true,
+      modelSwitched: true,
+    });
+  });
+
+  it('detects edits to the same provider without misclassifying the model', () => {
+    expect(detectResumeConfigurationSwitch(
+      {
+        providerId: 'relay',
+        model: 'relay-sonnet',
+        envFingerprint: '{"activeProviderId":"relay","providerRevision":1}',
+      },
+      {
+        providerId: 'relay',
+        model: 'relay-sonnet',
+        envFingerprint: '{"activeProviderId":"relay","providerRevision":2}',
+      },
+    )).toEqual({
+      providerSwitched: true,
+      modelSwitched: false,
+    });
+  });
+
+  it('keeps an unchanged stopped session resumable without sanitization', () => {
+    const snapshot = {
+      providerId: 'relay',
+      model: 'relay-sonnet',
+      envFingerprint: '{"activeProviderId":"relay","providerRevision":3}',
+    };
+    expect(detectResumeConfigurationSwitch(snapshot, snapshot)).toEqual({
+      providerSwitched: false,
+      modelSwitched: false,
+    });
+  });
+
+  it('does not invent a switch for legacy sessions without a spawn snapshot', () => {
+    expect(detectResumeConfigurationSwitch(
+      {},
+      {
+        providerId: 'relay',
+        model: 'relay-sonnet',
+        envFingerprint: '{"activeProviderId":"relay","providerRevision":1}',
+      },
+    )).toEqual({
+      providerSwitched: false,
+      modelSwitched: false,
+    });
+  });
+
+  it('wires stopped-session drift detection before model_switch is decided', () => {
+    const driftIndex = inputBar.indexOf('const stoppedResumeSwitch =');
+    const modelSwitchIndex = inputBar.indexOf('const didSwitchModel = Boolean(');
+    expect(driftIndex).toBeGreaterThan(-1);
+    expect(modelSwitchIndex).toBeGreaterThan(driftIndex);
+    expect(inputBar).toContain('resumeMeta.configSnapshot');
+    expect(inputBar).toContain('model_switch: didSwitchModel && !forkSourceId ? true : undefined');
   });
 });
 

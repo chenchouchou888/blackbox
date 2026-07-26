@@ -12,6 +12,7 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 import {
   assertExternalExecutionRoot,
   assertNoPrivateToolAccess,
@@ -88,7 +89,8 @@ if (mainModel === auxiliaryModel) {
 
 const marker = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 const agentMarker = `ROUTING_AGENT_${marker}`;
-const expectedReply = `PROVIDER_ROUTING_COMPLETE ${agentMarker} EXAMPLE_DOMAIN_OK`;
+const grepMarker = `ROUTING_GREP_${marker}`;
+const expectedReply = `PROVIDER_ROUTING_COMPLETE ${agentMarker} EXAMPLE_DOMAIN_OK RED_IMAGE_OK`;
 const runId = `provider-routing-${new Date().toISOString().replace(/[:.]/g, '-')}`;
 const workspace = join(resolve(isolationRoot), runId);
 const runRoot = join(resolve(reportHome), 'smoke-runs', runId);
@@ -96,6 +98,58 @@ const reportFile = join(runRoot, 'report.json');
 const auditFile = join(workspace, 'auxiliary-routing-audit.jsonl');
 mkdirSync(workspace, { recursive: true });
 mkdirSync(runRoot, { recursive: true });
+
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const typeBytes = Buffer.from(type, 'ascii');
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length, 0);
+  typeBytes.copy(chunk, 4);
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(Buffer.concat([typeBytes, data])), 8 + data.length);
+  return chunk;
+}
+
+function writeSolidRedPng(path, width = 64, height = 64) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const rowSize = 1 + (width * 3);
+  const pixels = Buffer.alloc(rowSize * height);
+  for (let y = 0; y < height; y += 1) {
+    const offset = y * rowSize;
+    pixels[offset] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const pixel = offset + 1 + (x * 3);
+      pixels[pixel] = 255;
+      pixels[pixel + 1] = 0;
+      pixels[pixel + 2] = 0;
+    }
+  }
+  writeFileSync(path, Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(pixels)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]));
+}
+
+const grepProbePath = join(workspace, 'grep-probe.txt');
+const imageProbePath = join(workspace, 'red-probe.png');
+writeFileSync(grepProbePath, `${grepMarker}\n`, 'utf8');
+writeSolidRedPng(imageProbePath);
 
 // Provider selection is test-scoped. The exact original file, including its
 // previous active provider and inline-to-keychain migration state, is restored
@@ -238,6 +292,22 @@ async function waitForRealSession() {
   throw new Error('Draft session was not promoted to a durable session');
 }
 
+async function waitForLeadAssistantText(needle, timeout = 20_000) {
+  const deadline = Date.now() + timeout;
+  let latest = '';
+  while (Date.now() < deadline) {
+    const messages = cli(['get-messages', '--all', '--full']).messages.filter(
+      (message) => message.role === 'assistant'
+        && message.type === 'text'
+        && (message.subAgentDepth == null || message.subAgentDepth === 0),
+    );
+    latest = String(messages.at(-1)?.content || '').trim();
+    if (latest.includes(needle)) return latest;
+    await sleep(150);
+  }
+  throw new Error(`Lead assistant text did not contain ${needle}: ${latest}`);
+}
+
 function walk(value, visitor) {
   visitor(value);
   if (Array.isArray(value)) {
@@ -250,9 +320,9 @@ function walk(value, visitor) {
 function inspectTranscript(jsonlPath) {
   const toolNames = [];
   const initializedModels = [];
+  const runtimeTools = [];
   const toolNamesById = new Map();
   let agentToolResultObserved = false;
-  let webAuxiliaryModelObserved = false;
   const events = [];
   for (const line of readFileSync(jsonlPath, 'utf8').split('\n')) {
     if (!line.trim()) continue;
@@ -261,15 +331,15 @@ function inspectTranscript(jsonlPath) {
     events.push(event);
     if (event?.type === 'system' && event?.subtype === 'init' && typeof event.model === 'string') {
       initializedModels.push(event.model);
+      if (Array.isArray(event.tools)) {
+        runtimeTools.push(...event.tools.filter((tool) => typeof tool === 'string'));
+      }
     }
     walk(event, (value) => {
       if (!value || typeof value !== 'object') return;
       if (value.type === 'tool_use' && typeof value.name === 'string') {
         toolNames.push(value.name);
         if (typeof value.id === 'string') toolNamesById.set(value.id, value.name);
-      }
-      if (value.auxiliaryModel === auxiliaryModel && value.retrieval === 'isolated') {
-        webAuxiliaryModelObserved = true;
       }
     });
   }
@@ -286,8 +356,11 @@ function inspectTranscript(jsonlPath) {
     initializedModels,
     agentToolObserved: toolNames.includes('Agent'),
     agentToolResultObserved,
-    webToolObserved: toolNames.includes('mcp__blackbox_web__research'),
-    webAuxiliaryModelObserved,
+    webToolObserved: toolNames.includes('WebFetch'),
+    grepToolObserved: toolNames.includes('Grep'),
+    imageReadObserved: toolNames.includes('Read'),
+    forcedWebMcpAbsent: !toolNames.includes('mcp__blackbox_web__research'),
+    runtimeTools,
   };
 }
 
@@ -297,6 +370,14 @@ function readAuditRecords() {
     .split('\n')
     .filter(Boolean)
     .map((line) => JSON.parse(line));
+}
+
+function runtimeToolsFromLog(log) {
+  const matches = [...log.matchAll(
+    /Claude runtime tool inventory \(\d+\): ([^\r\n]*)/g,
+  )];
+  const latest = matches.at(-1)?.[1] || '';
+  return latest.split(',').map((tool) => tool.trim()).filter(Boolean);
 }
 
 const report = {
@@ -311,6 +392,7 @@ const report = {
   uiThreadId: null,
   launch: null,
   toolNames: [],
+  runtimeTools: [],
   initializedModels: [],
   observations: {},
   checks: {},
@@ -349,10 +431,11 @@ try {
   const before = cli(['get-messages', '--all', '--full']);
   cli(['type', [
     'This is a mechanical Black Box provider-routing acceptance test.',
-    'Perform exactly these two tool calls and no others in the lead context:',
+    'Perform exactly these three native tool calls and no others in the lead context:',
     `1. Call Agent exactly once as an ordinary general-purpose subagent. Do not provide a model field. Ask it to return exactly ${agentMarker} without calling any tool.`,
-    '2. Call mcp__blackbox_web__research exactly once with query "What is the title of example.com?" and urls ["https://example.com"].',
-    `After both results arrive, reply exactly: ${expectedReply}`,
+    '2. Call WebFetch exactly once for https://example.com and ask it to extract the page title. Use the result to emit EXAMPLE_DOMAIN_OK.',
+    `3. Call Read exactly once for ${imageProbePath}; inspect the returned image and emit RED_IMAGE_OK only if it is visibly red.`,
+    `After all three results arrive, reply exactly: ${expectedReply}`,
     'Do not edit files. Do not inspect any path outside this isolated working directory.',
   ].join('\n')]);
   cli(['send']);
@@ -364,17 +447,48 @@ try {
   if (settled.status !== 'completed') {
     throw new Error(`Provider routing turn did not complete: ${JSON.stringify(settled)}`);
   }
+  // The process can report an idle transition a few milliseconds before the
+  // final assistant text is committed to the React store.
+  const finalReply = await waitForLeadAssistantText('RED_IMAGE_OK');
   report.checks.leadTurnSettled = true;
 
-  const assistantMessages = cli(['get-messages', '--all', '--full']).messages.filter(
-    (message) => message.role === 'assistant'
-      && message.type === 'text'
-      && (message.subAgentDepth == null || message.subAgentDepth === 0),
-  );
-  const finalReply = String(assistantMessages.at(-1)?.content || '').trim();
   report.checks.agentResultReachedLead = finalReply.includes(agentMarker);
   report.checks.webResultReachedLead = finalReply.includes('EXAMPLE_DOMAIN_OK');
+  report.checks.imageResultReachedLead = finalReply.includes('RED_IMAGE_OK');
   report.observations.expectedFinalReplyObserved = finalReply === expectedReply;
+
+  const appLogAfterLead = readFileSync(report.launch.logFile, 'utf8');
+  report.runtimeTools = runtimeToolsFromLog(appLogAfterLead);
+  const grepAdvertised = report.runtimeTools.includes('Grep');
+  report.observations.grepAdvertisedByRuntime = grepAdvertised;
+  if (grepAdvertised) {
+    const beforeGrep = cli(['get-messages', '--all', '--full']);
+    cli(['type', [
+      'This is a separate native Grep dispatch test.',
+      `Call the Grep tool exactly once for the literal ${grepMarker} in ${grepProbePath}.`,
+      'Bash, Read, Glob, and every other tool are forbidden for this turn.',
+      `After Grep returns, reply exactly: ${grepMarker}`,
+    ].join('\n')]);
+    cli(['send']);
+    const grepSettled = cli([
+      'wait-until-done', '--timeout', String(timeoutMs),
+      '--min-messages', String((beforeGrep.total || 0) + 2),
+    ], { timeout: timeoutMs + 10_000 });
+    if (grepSettled.status !== 'completed') {
+      throw new Error(`Native Grep turn did not complete: ${JSON.stringify(grepSettled)}`);
+    }
+    const grepAssistantMessages = cli(['get-messages', '--all', '--full']).messages.filter(
+      (message) => message.role === 'assistant'
+        && message.type === 'text'
+        && (message.subAgentDepth == null || message.subAgentDepth === 0),
+    );
+    const grepReply = String(grepAssistantMessages.at(-1)?.content || '').trim();
+    report.checks.grepResultReachedLead = grepReply === grepMarker;
+    report.observations.grepReply = grepReply;
+  } else {
+    report.checks.grepAbsentFromRuntimeInventory = true;
+    report.observations.grepReply = 'GREP_UNAVAILABLE (system:init)';
+  }
 
   report.uiThreadId = await waitForRealSession();
   const session = cli(['get-all-sessions']).sessions.find(
@@ -396,12 +510,16 @@ try {
   report.checks.agentToolObserved = transcript.agentToolObserved;
   report.observations.agentToolResultBlockObserved = transcript.agentToolResultObserved;
   report.checks.webToolObserved = transcript.webToolObserved;
-  report.checks.webAuxiliaryModelObserved = transcript.webAuxiliaryModelObserved;
+  report.checks.grepInventoryConsistent = grepAdvertised
+    ? transcript.grepToolObserved
+    : !transcript.grepToolObserved;
+  report.checks.imageReadObserved = transcript.imageReadObserved;
+  report.checks.forcedWebMcpAbsent = transcript.forcedWebMcpAbsent;
 
   const auditRecords = readAuditRecords();
   report.checks.agentAuxiliaryModelObserved = auditRecords.some(
     (record) => record.toolName === 'Agent'
-      && record.enforcedModel === auxiliaryModel
+      && record.enforcedModel === auxiliaryTier
       && record.routing === 'blackbox-auxiliary-model-hook',
   );
   report.checks.auditPromptContentAbsent = auditRecords.every(
@@ -411,9 +529,9 @@ try {
   const deletion = cli(['delete-session'], { timeout: 30_000 });
   sessionDetached = deletion.detachedFromBlackBox === true;
   report.checks.immediateDetachReported = sessionDetached
-    && deletion.sharedTranscriptPreserved === true;
+    && deletion.privateTranscriptPreserved === true;
   await sleep(500);
-  report.checks.sharedSessionFilePreserved = existsSync(jsonlPath);
+  report.checks.privateSessionFilePreserved = existsSync(jsonlPath);
   report.checks.sessionIndexDeleted = !cli(['get-all-sessions']).sessions.some(
     (entry) => entry.id === report.uiThreadId,
   );

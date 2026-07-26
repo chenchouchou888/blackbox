@@ -48,20 +48,16 @@ describe('single task composer modes', () => {
     expect(modeBar).not.toContain('<textarea');
     expect(input).toContain('<TaskComposerModeBar');
     expect(input).toContain('<TiptapEditor');
-    expect(modeBar).toContain('data-testid="workflow-auto-option"');
-    expect(modeBar).toContain("t('workflow.auto')");
+    expect(modeBar).toContain('data-testid="workflow-select-placeholder"');
+    expect(modeBar).toContain("t('workflow.select')");
   });
 
-  it('hands each mode to its existing durable or native pipeline', () => {
-    expect(input).toContain("new CustomEvent('blackbox:goal-create'");
+  it('hands each mode only to its native Claude pipeline', () => {
+    expect(input).toContain('text = planned.value.command;');
+    expect(input).not.toContain("new CustomEvent('blackbox:goal-create'");
     expect(input).toContain('useWorkflowStore.getState().requestRun(tabId, selectedWorkflow)');
     expect(input).toContain('useWorkflowStore.getState().queueSubmission(');
-    const autoWorkflowBranch = input
-      .split("if (planned.value.kind === 'workflow-auto') {")[1]
-      ?.split("if (planned.value.kind === 'loop') {")[0] || '';
-    expect(autoWorkflowBranch).toContain('text = planned.value.command;');
-    expect(autoWorkflowBranch).not.toContain('requestRun(');
-    expect(autoWorkflowBranch).not.toContain('queueSubmission(');
+    expect(input).not.toContain("planned.value.kind === 'workflow-auto'");
     expect(input).toContain('let submittedUserText = rawInput.trim();');
     expect(input).toContain('content: submittedUserText,');
     expect(input).toContain("new CustomEvent('blackbox:loop-submit'");

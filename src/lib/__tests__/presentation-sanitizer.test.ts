@@ -44,11 +44,4 @@ Useful result`;
     expect(sanitizeToolResultForDisplay('Read', 'visible file content')).toBe('visible file content');
   });
 
-  it('removes Goal control tags while preserving the visible answer', () => {
-    const safe = sanitizeAssistantTextForDisplay(
-      'Verified result.\n<blackbox-goal-status>{"status":"complete","evidence":"tests"}</blackbox-goal-status>',
-    );
-    expect(safe).toBe('Verified result.');
-    expect(safe).not.toContain('blackbox-goal');
-  });
 });

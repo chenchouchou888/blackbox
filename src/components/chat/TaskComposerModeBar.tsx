@@ -20,7 +20,6 @@ export function TaskComposerModeBar({
   const cwd = useSettingsStore((state) => state.workingDirectory);
   const config = useComposerModeStore((state) => state.tabs[tabId] || DEFAULT_COMPOSER_MODE_TAB);
   const clearTaskMode = useComposerModeStore((state) => state.clearTaskMode);
-  const setGoalBudget = useComposerModeStore((state) => state.setGoalBudget);
   const setWorkflowName = useComposerModeStore((state) => state.setWorkflowName);
   const setLoopInterval = useComposerModeStore((state) => state.setLoopInterval);
   const workflows = useWorkflowStore((state) => state.workflows);
@@ -66,24 +65,6 @@ export function TaskComposerModeBar({
             <span className="text-[10px] text-text-tertiary">{t(`composerMode.${mode}Hint`)}</span>
           </div>
 
-          {mode === 'goal' && (
-            <label className="mt-2 flex items-center gap-2">
-              <span className="text-[10px] text-text-tertiary">{t('goal.optionalBudget')}</span>
-              <input
-                data-testid="goal-budget"
-                value={config.goalBudget}
-                onChange={(event) => setGoalBudget(tabId, event.target.value)}
-                inputMode="numeric"
-                placeholder="50000"
-                className="w-28 rounded-md border border-border-subtle bg-bg-input px-2 py-1
-                  text-[11px] text-text-primary outline-none focus:border-border-focus"
-              />
-              {config.goalBudget && Number(config.goalBudget) < 1_000 && (
-                <span className="text-[10px] text-error">{t('composerMode.goalBudgetInvalid')}</span>
-              )}
-            </label>
-          )}
-
           {mode === 'workflow' && (
             <div className="mt-2 flex items-center gap-2">
               <select
@@ -93,8 +74,8 @@ export function TaskComposerModeBar({
                 className="min-w-0 flex-1 rounded-md border border-border-subtle bg-bg-input px-2 py-1.5
                   text-[11px] text-text-primary outline-none focus:border-border-focus"
               >
-                <option data-testid="workflow-auto-option" value="">
-                  {t('workflow.auto')}
+                <option data-testid="workflow-select-placeholder" value="">
+                  {t('workflow.select')}
                 </option>
                 {effectiveWorkflows.map((workflow) => (
                   <option key={`${workflow.scope}:${workflow.path}`} value={workflow.name} disabled={!workflow.valid}>
@@ -112,12 +93,6 @@ export function TaskComposerModeBar({
               </button>
               {loading && <span className="text-[10px] text-text-tertiary">{t('workflow.loading')}</span>}
               {workflowError && <span className="text-[10px] text-error">{workflowError}</span>}
-            </div>
-          )}
-
-          {mode === 'workflow' && !selectedWorkflow && (
-            <div data-testid="workflow-auto-hint" className="mt-1 text-[10px] leading-relaxed text-text-tertiary">
-              {t('workflow.autoHint')}
             </div>
           )}
 

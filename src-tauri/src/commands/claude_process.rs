@@ -441,8 +441,11 @@ pub struct StartSessionParams {
     pub cwd: String,
     pub model: Option<String>,
     /// Provider-resolved lightweight model used by every subagent and the
-    /// isolated Black Box web-retrieval process.
+    /// provider gateway.
     pub auxiliary_model: Option<String>,
+    /// Native Agent tool enum used at the Claude tool boundary. Concrete
+    /// provider model IDs must never be written into Agent.updatedInput.model.
+    pub auxiliary_model_tier: Option<String>,
     pub session_id: Option<String>,
     pub allowed_tools: Option<Vec<String>>,
     /// When set, resume an existing Claude CLI session instead of starting a new one.

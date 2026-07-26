@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 const MAX_HOOK_INPUT_BYTES: u64 = 1024 * 1024;
 
 fn validate_model(model: &str) -> Result<&str, String> {
-    let model = model.trim();
-    if model.is_empty() {
-        return Err("Auxiliary model is required".to_string());
+    let model = model.trim().to_ascii_lowercase();
+    match model.as_str() {
+        "haiku" => Ok("haiku"),
+        "sonnet" => Ok("sonnet"),
+        "opus" => Ok("opus"),
+        "fable" => Ok("fable"),
+        _ => Err("Agent tool model must be one of haiku, sonnet, opus, or fable".to_string()),
     }
-    if model.len() > 256 || model.chars().any(char::is_control) {
-        return Err("Auxiliary model is invalid".to_string());
-    }
-    Ok(model)
 }
 
 fn rewrite_agent_input(payload: Value, model: &str) -> Result<Value, String> {
@@ -32,7 +32,7 @@ fn rewrite_agent_input(payload: Value, model: &str) -> Result<Value, String> {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "allow",
-            "permissionDecisionReason": "Black Box pins every subagent and teammate to the configured auxiliary model.",
+            "permissionDecisionReason": "Black Box pins every subagent and teammate to the configured native Agent model tier.",
             "updatedInput": tool_input
         }
     }))
@@ -138,12 +138,12 @@ mod tests {
                     "model": "claude-opus-4-8"
                 }
             }),
-            "claude-sonnet-5",
+            "sonnet",
         )
         .unwrap();
 
         let updated = &output["hookSpecificOutput"]["updatedInput"];
-        assert_eq!(updated["model"], "claude-sonnet-5");
+        assert_eq!(updated["model"], "sonnet");
         assert_eq!(updated["subagent_type"], "Explore");
         assert_eq!(updated["prompt"], "Check the code");
     }
@@ -159,12 +159,12 @@ mod tests {
                     "prompt": "Review independently"
                 }
             }),
-            "gpt-5.6-terra",
+            "fable",
         )
         .unwrap();
 
         let updated = &output["hookSpecificOutput"]["updatedInput"];
-        assert_eq!(updated["model"], "gpt-5.6-terra");
+        assert_eq!(updated["model"], "fable");
         assert_eq!(updated["name"], "reviewer");
         assert_eq!(updated["description"], "Review changes");
     }
@@ -173,7 +173,7 @@ mod tests {
     fn non_agent_calls_fail_closed() {
         let error = rewrite_agent_input(
             json!({"tool_name": "Bash", "tool_input": {"command": "true"}}),
-            "claude-sonnet-5",
+            "sonnet",
         )
         .unwrap_err();
         assert!(error.contains("only accepts Agent"));
@@ -188,12 +188,25 @@ mod tests {
                 "model": "claude-opus-4-8"
             }
         });
-        let record = build_audit_record(&payload, "claude-haiku-4-5-20251001");
+        let record = build_audit_record(&payload, "haiku");
         let encoded = record.to_string();
         assert_eq!(record["toolName"], "Agent");
         assert_eq!(record["requestedModel"], "claude-opus-4-8");
-        assert_eq!(record["enforcedModel"], "claude-haiku-4-5-20251001");
+        assert_eq!(record["enforcedModel"], "haiku");
         assert!(!encoded.contains("sensitive test prompt"));
+    }
+
+    #[test]
+    fn concrete_provider_model_ids_are_rejected_at_the_agent_boundary() {
+        let error = rewrite_agent_input(
+            json!({
+                "tool_name": "Agent",
+                "tool_input": {"prompt": "inspect"}
+            }),
+            "claude-sonnet-5",
+        )
+        .unwrap_err();
+        assert!(error.contains("haiku, sonnet, opus, or fable"));
     }
 
     #[test]

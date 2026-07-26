@@ -8,7 +8,6 @@ import {
 function emptyInput(): GlobalTaskActivityInput {
   return {
     threads: [],
-    goals: {},
     plans: {},
     workflowRuns: {},
     loopJobs: [],
@@ -34,18 +33,15 @@ describe('global task activity', () => {
     });
   });
 
-  it('renders one row per thread and keeps Goal, Plan, Workflow and Loop as details', () => {
+  it('renders one row per thread and keeps Plan, Workflow and Loop as details', () => {
     const input = emptyInput();
-    input.threads = [{ threadId: 'thread-1', title: 'Research task', updatedAt: 10, running: true }];
-    input.goals = {
-      'thread-1': {
-        threadId: 'thread-1',
-        objective: 'Finish the research task',
-        status: 'active',
-        waitReason: 'awaiting_user',
-        updatedAt: 20,
-      },
-    };
+    input.threads = [{
+      threadId: 'thread-1',
+      title: 'Research task',
+      updatedAt: 10,
+      running: true,
+      waitingFor: 'question',
+    }];
     input.plans = {
       'thread-1': {
         threadId: 'thread-1',
@@ -86,7 +82,7 @@ describe('global task activity', () => {
       updatedAt: 50,
     });
     expect(snapshot.threads[0].details.map((detail) => detail.kind)).toEqual([
-      'goal', 'plan', 'workflow', 'loop',
+      'plan', 'workflow', 'loop',
     ]);
     expect(snapshot.threads[0].details.find((detail) => detail.kind === 'plan')).toMatchObject({
       completed: 1,
@@ -183,14 +179,9 @@ describe('global task activity', () => {
     expect(row.status).toBe('resume_pending');
   });
 
-  it('never treats persisted Goal or Plan state alone as proof of a live process', () => {
+  it('never treats persisted Plan state alone as proof of a live process', () => {
     const input = emptyInput();
     input.threads = [{ threadId: 'idle-thread', title: 'Idle', updatedAt: 10 }];
-    input.goals = {
-      'idle-thread': {
-        threadId: 'idle-thread', objective: 'Persisted goal', status: 'active', updatedAt: 11,
-      },
-    };
     input.plans = {
       'idle-thread': {
         threadId: 'idle-thread', updatedAt: 12,
@@ -203,8 +194,7 @@ describe('global task activity', () => {
     }];
 
     const [row] = buildGlobalTaskActivity(input).threads;
-    expect(row.status).toBe('queued');
-    expect(row.details.find((detail) => detail.kind === 'goal')?.status).toBe('queued');
+    expect(row.status).toBe('resume_pending');
     expect(row.details.find((detail) => detail.kind === 'plan')?.status).toBe('resume_pending');
     expect(row.details.find((detail) => detail.kind === 'loop')?.status).toBe('resume_pending');
     expect(row.details.every((detail) => detail.status !== 'running')).toBe(true);

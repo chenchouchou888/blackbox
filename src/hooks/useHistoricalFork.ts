@@ -66,6 +66,7 @@ export function useHistoricalFork() {
         cwd,
         model: config.model,
         auxiliaryModel: config.auxiliaryModel,
+        auxiliaryModelTier: config.auxiliaryModelTier,
         providerId: config.providerId || undefined,
         thinkingLevel: config.thinkingLevel,
         permissionMode: mapSessionModeToPermissionMode(useSettingsStore.getState().sessionMode),

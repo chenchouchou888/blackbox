@@ -408,6 +408,51 @@ export async function flushAndCaptureSpawnConfiguration(): Promise<SpawnConfigur
   return captureSpawnConfiguration();
 }
 
+export interface ResumeConfigurationSnapshot {
+  providerId?: string | null;
+  model?: string;
+  envFingerprint?: string;
+}
+
+export interface ResumeConfigurationSwitch {
+  providerSwitched: boolean;
+  modelSwitched: boolean;
+}
+
+/**
+ * Detect compatibility-sensitive drift before resuming a stopped session.
+ *
+ * A stopped process has no stdinId, so the live-process drift checks in
+ * InputBar cannot run. The persisted spawn snapshot still identifies the
+ * provider/model that produced the JSONL. Provider changes (including edits
+ * to the same provider) and resolved-model changes require thinking-block
+ * sanitization before --resume.
+ *
+ * Missing legacy fields fail open: without a previous value there is no safe
+ * basis for declaring a switch.
+ */
+export function detectResumeConfigurationSwitch(
+  previous: ResumeConfigurationSnapshot,
+  current: ResumeConfigurationSnapshot,
+): ResumeConfigurationSwitch {
+  const providerIdChanged = previous.providerId !== undefined
+    && current.providerId !== undefined
+    && (previous.providerId ?? '') !== (current.providerId ?? '');
+  const providerConfigChanged = previous.envFingerprint !== undefined
+    && current.envFingerprint !== undefined
+    && previous.envFingerprint !== current.envFingerprint;
+  const modelSwitched = Boolean(
+    previous.model
+    && current.model
+    && previous.model !== current.model,
+  );
+
+  return {
+    providerSwitched: providerIdChanged || providerConfigChanged,
+    modelSwitched,
+  };
+}
+
 /**
  * Stable fingerprint of the current API provider config.
  * Any provider config change invalidates the pre-warmed session.

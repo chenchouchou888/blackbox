@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useActiveTab } from '../../stores/chatStore';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useLoopStore } from '../../stores/loopStore';
+import { useCommandStore } from '../../stores/commandStore';
 import { useT } from '../../lib/i18n';
 import { announceHeaderPopover, subscribeHeaderPopover } from '../../lib/header-popover';
 
@@ -25,6 +26,12 @@ export function LoopControl({
   const t = useT();
   const tabId = useSessionStore((state) => state.selectedSessionId);
   const allJobs = useLoopStore((state) => state.jobs);
+  const commands = useCommandStore((state) => state.commands);
+  const nativeAvailable = commands.some((command) => (
+    command.name.toLowerCase() === '/loop'
+    && command.owner === 'claude'
+    && command.runtime_available === true
+  ));
   const composerHasDraft = useActiveTab((tab) => Boolean(tab.inputDraft.trim()));
   const sessionLive = useActiveTab((tab) => Boolean(
     tab.sessionMeta.stdinId && tab.sessionMeta.stdinReady,
@@ -81,7 +88,8 @@ export function LoopControl({
         data-loop-job-count={jobs.length}
         data-loop-live={jobsRunning ? 'true' : 'false'}
         onClick={selectMode}
-        disabled={disabled}
+        disabled={disabled || !nativeAvailable}
+        data-runtime-available={nativeAvailable ? 'true' : 'false'}
         className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px]
           transition-smooth disabled:cursor-not-allowed disabled:opacity-40 ${active
             ? 'border-accent/40 bg-accent/15 text-accent'
@@ -91,7 +99,9 @@ export function LoopControl({
               ? 'border-warning/25 bg-warning/10 text-warning'
             : 'border-border-subtle text-text-tertiary hover:text-text-primary hover:bg-bg-secondary'
           }`}
-        title={hasJobs && !sessionLive ? t('loop.resumePending') : t('loop.title')}
+        title={!nativeAvailable
+          ? t('loop.unavailable')
+          : hasJobs && !sessionLive ? t('loop.resumePending') : t('loop.title')}
       >
         <span className={`w-1.5 h-1.5 rounded-full ${jobsRunning
           ? 'bg-accent animate-pulse-soft'
@@ -126,7 +136,7 @@ export function LoopControl({
             <div>
               <div className="text-sm font-semibold text-text-primary">{t('loop.create')}</div>
               <div data-testid="loop-explainer" className="mt-1 text-xs leading-relaxed text-text-tertiary">
-                {t('loop.sessionHint')}
+                {nativeAvailable ? t('loop.sessionHint') : t('loop.unavailable')}
               </div>
             </div>
 

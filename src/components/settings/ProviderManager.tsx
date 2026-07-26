@@ -18,7 +18,6 @@ export function ProviderManager({ alwaysExpanded = false }: { alwaysExpanded?: b
   const setActive = useProviderStore((s) => s.setActive);
   const deleteProvider = useProviderStore((s) => s.deleteProvider);
   const addProvider = useProviderStore((s) => s.addProvider);
-  const migrateLegacyCredentials = useProviderStore((s) => s.migrateLegacyCredentials);
 
   const [collapsed, setCollapsed] = useState(alwaysExpanded ? false : true);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -28,8 +27,6 @@ export function ProviderManager({ alwaysExpanded = false }: { alwaysExpanded?: b
   const [importError, setImportError] = useState('');
   const [cardTestStatuses, setCardTestStatuses] = useState<Record<string, CardTestStatus>>({});
   const [cardTestTimes, setCardTestTimes] = useState<Record<string, number>>({});
-  const [migrationConfirm, setMigrationConfirm] = useState(false);
-  const [migrationError, setMigrationError] = useState('');
 
   const addBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -144,10 +141,6 @@ export function ProviderManager({ alwaysExpanded = false }: { alwaysExpanded?: b
   }, [t]);
 
   const isExpanded = alwaysExpanded || !collapsed;
-  const legacyCredentialCount = providers.filter(
-    (provider) => provider.credentialState === 'legacy_plaintext',
-  ).length;
-
   return (
     <div className={alwaysExpanded ? '' : 'pt-2 border-t border-border-subtle'}>
       {/* Header */}
@@ -169,46 +162,6 @@ export function ProviderManager({ alwaysExpanded = false }: { alwaysExpanded?: b
               {activeLabel}
             </span>
           </button>
-        </div>
-      )}
-
-      {legacyCredentialCount > 0 && (
-        <div className="mb-3 rounded-lg border border-warning/30 bg-warning/5 p-3 text-xs">
-          <div className="font-medium text-warning">{t('provider.legacyCredentialTitle')}</div>
-          <p className="mt-1 leading-5 text-text-muted">
-            {t('provider.legacyCredentialDescription').replace('{count}', String(legacyCredentialCount))}
-          </p>
-          {migrationError && <p className="mt-1 text-error">{migrationError}</p>}
-          <div className="mt-2 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={async () => {
-                if (!migrationConfirm) {
-                  setMigrationConfirm(true);
-                  return;
-                }
-                setMigrationError('');
-                try {
-                  await migrateLegacyCredentials();
-                  setMigrationConfirm(false);
-                } catch (error) {
-                  setMigrationError(String(error));
-                }
-              }}
-              className="rounded-md border border-warning/30 px-2.5 py-1.5 font-medium text-warning hover:bg-warning/10"
-            >
-              {migrationConfirm ? t('provider.confirmMigration') : t('provider.migrateToKeychain')}
-            </button>
-            {migrationConfirm && (
-              <button
-                type="button"
-                onClick={() => setMigrationConfirm(false)}
-                className="px-2 py-1.5 text-text-tertiary hover:text-text-primary"
-              >
-                {t('common.cancel')}
-              </button>
-            )}
-          </div>
         </div>
       )}
 

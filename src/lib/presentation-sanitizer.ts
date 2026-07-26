@@ -1,5 +1,3 @@
-import { stripGoalControlMetadata } from './goal-contract';
-
 /**
  * Remove Claude Code's private agent coordination metadata from anything that
  * can reach the visible conversation, exports, or a restored session.
@@ -11,7 +9,7 @@ import { stripGoalControlMetadata } from './goal-contract';
 export function sanitizeAssistantTextForDisplay(value: unknown): string {
   if (typeof value !== 'string') return value == null ? '' : JSON.stringify(value);
 
-  let text = stripGoalControlMetadata(value);
+  let text = value;
   for (const tag of ['task-id', 'tool-use-id', 'output-file', 'usage', 'note']) {
     text = text.replace(new RegExp(`<${tag}>[\\s\\S]*?<\\/${tag}>\\s*`, 'gi'), '');
   }

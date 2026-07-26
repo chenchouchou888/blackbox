@@ -3,27 +3,6 @@
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    if arguments.first().is_some_and(|value| value == "--plan-mcp") {
-        if let Err(error) = blackbox_lib::run_plan_mcp() {
-            eprintln!("{error}");
-            std::process::exit(1);
-        }
-        return;
-    }
-    if arguments
-        .first()
-        .is_some_and(|value| value == "--web-retrieval-mcp")
-    {
-        if arguments.len() != 2 {
-            eprintln!("--web-retrieval-mcp requires exactly one auxiliary model");
-            std::process::exit(1);
-        }
-        if let Err(error) = blackbox_lib::run_web_retrieval_mcp(arguments[1].clone()) {
-            eprintln!("{error}");
-            std::process::exit(1);
-        }
-        return;
-    }
     if arguments
         .first()
         .is_some_and(|value| value == "--auxiliary-model-hook")

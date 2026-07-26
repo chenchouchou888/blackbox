@@ -15,20 +15,14 @@ import {
   resolveCachedTeamTask,
   updateCachedTeamTask,
 } from '../stores/agentStore';
+import type { TeamTask } from '../stores/agentStore';
 import { runtimeInventoryFromMessage, useCommandStore } from '../stores/commandStore';
 import { useFileStore } from '../stores/fileStore';
 import { useMcpStore } from '../stores/mcpStore';
-import { useGoalStore } from '../stores/goalStore';
 import { usePlanStore } from '../stores/planStore';
 import { useWorkflowStore } from '../stores/workflowStore';
-import { isBlackBoxUpdatePlanTool } from '../lib/plan-contract';
 import { adoptCliSessionIdentity } from '../lib/session-identity';
 import { bridge } from '../lib/tauri-bridge';
-import {
-  captureGoalSignal,
-  handleGoalTurnResult,
-  pauseGoalForProcessExit,
-} from '../lib/goal-continuation';
 import { spawnConfigHash, getAutoCompactThreshold } from '../lib/api-provider';
 import { buildApiRetryStatus } from '../lib/api-retry';
 import {
@@ -54,6 +48,22 @@ import {
 } from '../lib/sessionLifecycle';
 import { matchingSessionPermissionGrants } from '../lib/session-permission-grants';
 import { recordLoopToolReceipt } from '../stores/loopStore';
+
+function syncNativeTaskPlan(tabId: string, tasks: Iterable<TeamTask>): void {
+  const items = Array.from(tasks)
+    .filter((task) => task.status !== 'deleted')
+    .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id))
+    .map((task) => ({
+      step: task.subject,
+      status: task.status,
+      ...(task.activeForm ? { activeForm: task.activeForm } : {}),
+    }));
+  if (items.length > 0) {
+    usePlanStore.getState().setPlan(tabId, items, undefined, 'native_tasks');
+  } else if (usePlanStore.getState().plans[tabId]?.source === 'native_tasks') {
+    usePlanStore.getState().clearPlan(tabId);
+  }
+}
 
 function recordNativeLoopReceipt(
   tabId: string,
@@ -444,10 +454,6 @@ export function drainPendingQueueAfterSettlement({
     outputTokens: 0,
   });
   store.setActivityStatus(tabId, { phase: 'thinking' });
-  const goal = useGoalStore.getState().goals[tabId];
-  if (goal?.status === 'active' && !goal.currentTurnId) {
-    useGoalStore.getState().markTurnStarted(tabId, 'user');
-  }
   onUserBatchSent?.(queuedText);
   bridge.sendStdin(stdinId, queuedText).catch((error) => {
     console.error('[BLACKBOX] Failed to send pending messages:', error);
@@ -1393,7 +1399,6 @@ export function useStreamProcessor(config: StreamProcessorConfig) {
         for (let blockIdx = 0; blockIdx < content.length; blockIdx++) {
           const block = content[blockIdx];
           if (block.type === 'text') {
-            captureGoalSignal(tabId, block.text);
             if (bgHasAskUserQuestion) continue;
             const textId = msg.uuid ? `${msg.uuid}_text_${blockIdx}` : generateMessageId();
             store.addMessage(tabId, {
@@ -1430,27 +1435,19 @@ export function useStreamProcessor(config: StreamProcessorConfig) {
                 updateCachedTeamTask(tabId, block.input || {});
               }
             }
-            if (isBlackBoxUpdatePlanTool(block.name)) {
-              if (bgAgentDepth === 0 && !msg.parent_tool_use_id) {
-                try {
-                  usePlanStore.getState().setPlan(
-                    tabId,
-                    block.input?.plan,
-                    block.input?.explanation,
-                    'update_plan',
-                  );
-                } catch (error) {
-                  console.warn('[BLACKBOX Plan] Ignored invalid update_plan input:', error);
-                }
+            if (
+              bgAgentDepth === 0
+              && !msg.parent_tool_use_id
+              && (block.name === 'TaskCreate' || block.name === 'TaskUpdate')
+            ) {
+              const tasks = useAgentStore.getState().teamTaskCache.get(tabId) ?? new Map();
+              try {
+                syncNativeTaskPlan(tabId, tasks.values());
+              } catch (error) {
+                console.warn('[BLACKBOX Plan] Ignored invalid native Task state:', error);
               }
-              store.addMessage(tabId, {
-                id: block.id || generateMessageId(),
-                role: 'assistant', type: 'tool_use',
-                content: '', toolName: block.name,
-                toolInput: block.input,
-                subAgentDepth: bgAgentDepth, timestamp: Date.now(),
-              });
-            } else if (block.name === 'AskUserQuestion') {
+            }
+            if (block.name === 'AskUserQuestion') {
               const questions = block.input?.questions;
               const bgQuestionId = block.id || generateMessageId();
               // Guard: skip if question already exists in background tab (resolved or not)
@@ -1655,7 +1652,6 @@ export function useStreamProcessor(config: StreamProcessorConfig) {
           );
 
         if (bgIsUserStopResult) {
-          useGoalStore.getState().pauseGoal(tabId, 'interrupted');
           if (bgResultStdinId && bgWasStopping) {
             handleProcessExitFinalize(bgResultStdinId);
           } else {
@@ -1733,15 +1729,6 @@ export function useStreamProcessor(config: StreamProcessorConfig) {
             });
           }
         }
-        handleGoalTurnResult({
-          tabId,
-          resultId: String(msg.uuid || `${bgResultStdinId || tabId}:${msg.duration_ms || Date.now()}`),
-          success: msg.subtype === 'success',
-          resultText: [msg.result, msg.error, msg.content].filter(Boolean).map(String).join('\n'),
-          inputTokens: msg.usage?.input_tokens || 0,
-          outputTokens: msg.usage?.output_tokens || 0,
-          sessionMode: getEffectiveMode(store.getTab(tabId)?.sessionMeta),
-        });
         // Auto-compact must outrank pending follow-ups on background tabs just
         // as it does on the foreground path. The compact result will re-enter
         // this handler and only then drain the next queued stage.
@@ -1885,8 +1872,6 @@ export function useStreamProcessor(config: StreamProcessorConfig) {
             break;
           }
         }
-
-        pauseGoalForProcessExit(tabId);
 
         // Delegate full finalization to lifecycle module (idempotent)
         if (bgStdinId) {
@@ -2509,7 +2494,6 @@ export function useStreamProcessor(config: StreamProcessorConfig) {
         for (let blockIdx = 0; blockIdx < content.length; blockIdx++) {
           const block = content[blockIdx];
           if (block.type === 'text') {
-            captureGoalSignal(tabId, block.text);
             if (hasAskUserQuestion) continue;
             setActivityStatus({ phase: 'writing' });
             agentActions.updatePhase(agentId, 'writing');
@@ -2555,30 +2539,19 @@ export function useStreamProcessor(config: StreamProcessorConfig) {
               }
             }
 
-            if (isBlackBoxUpdatePlanTool(block.name)) {
-              if (agentDepth === 0 && !msg.parent_tool_use_id) {
-                try {
-                  usePlanStore.getState().setPlan(
-                    tabId,
-                    block.input?.plan,
-                    block.input?.explanation,
-                    'update_plan',
-                  );
-                } catch (error) {
-                  console.warn('[BLACKBOX Plan] Ignored invalid update_plan input:', error);
-                }
+            if (
+              agentDepth === 0
+              && !msg.parent_tool_use_id
+              && (block.name === 'TaskCreate' || block.name === 'TaskUpdate')
+            ) {
+              try {
+                syncNativeTaskPlan(tabId, useAgentStore.getState().teamTasks.values());
+              } catch (error) {
+                console.warn('[BLACKBOX Plan] Ignored invalid native Task state:', error);
               }
-              addMessage({
-                id: block.id || generateMessageId(),
-                role: 'assistant',
-                type: 'tool_use',
-                content: '',
-                toolName: block.name,
-                toolInput: block.input,
-                subAgentDepth: agentDepth,
-                timestamp: Date.now(),
-              });
-            } else if (block.name === 'AskUserQuestion') {
+            }
+
+            if (block.name === 'AskUserQuestion') {
               // Use a stable sentinel ID so re-delivered blocks de-duplicate
               // instead of creating duplicate question cards (TK-103).
               const questionId = block.id || 'ask_question_current';
@@ -2921,7 +2894,6 @@ export function useStreamProcessor(config: StreamProcessorConfig) {
         }
 
         if (fgIsUserStopResult) {
-          useGoalStore.getState().pauseGoal(tabId, 'interrupted');
           if (msgStdinId && fgWasStopping) {
             handleProcessExitFinalize(msgStdinId);
           } else {
@@ -3167,15 +3139,6 @@ export function useStreamProcessor(config: StreamProcessorConfig) {
             apiRetry: undefined,
           });
         }
-        handleGoalTurnResult({
-          tabId,
-          resultId: String(msg.uuid || `${msgStdinId || tabId}:${msg.duration_ms || Date.now()}`),
-          success: msg.subtype === 'success',
-          resultText: [msg.result, msg.error, msg.content].filter(Boolean).map(String).join('\n'),
-          inputTokens: msg.usage?.input_tokens || 0,
-          outputTokens: msg.usage?.output_tokens || 0,
-          sessionMode: getEffectiveMode(useChatStore.getState().getTab(tabId)?.sessionMeta),
-        });
         agentActions.completeAll(
           msg.subtype === 'success' ? 'completed' : 'error',
           msg.subtype === 'success' && useSettingsStore.getState().agentTeamsEnabled,
@@ -3343,8 +3306,6 @@ export function useStreamProcessor(config: StreamProcessorConfig) {
             break;
           }
         }
-
-        pauseGoalForProcessExit(tabId);
 
         // If the session was running and no assistant messages were received,
         // the process failed at startup. Show the last stderr error.

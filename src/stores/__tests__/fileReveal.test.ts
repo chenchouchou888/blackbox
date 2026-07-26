@@ -2,7 +2,10 @@ import { describe, it, expect } from 'vitest';
 import {
   classifyPathToken,
   computeRevealExpansions,
+  findBestWorkspaceSearchMatch,
+  findDirectoryLandingFile,
   findNodeByPath,
+  findUniqueNodeByBasename,
   normalizeFileReferencePath,
   normalizePath,
   parseFileReference,
@@ -219,6 +222,119 @@ describe('parseFileReference（统一解析聊天与 Markdown 本地引用）', 
   it('识别 Office 文件扩展名', () => {
     expect(parseFileReference('报表.xlsx')?.kind).toBe('file');
     expect(parseFileReference('路演.pptx')?.kind).toBe('file');
+  });
+
+  it('不把无语言 fenced code 中的多行结构树识别成一个文件', () => {
+    expect(parseFileReference('AgentSync/\n├── Workspace/\n└── Agent_Merak/')).toBe(null);
+  });
+});
+
+describe('历史路径恢复与目录落地文件', () => {
+  const tree: FileNode[] = [
+    {
+      name: '01 Projects Zone',
+      path: '/root/01 Projects Zone',
+      is_dir: true,
+      children: [{
+        name: 'Cognitive_Theory',
+        path: '/root/01 Projects Zone/Cognitive_Theory',
+        is_dir: true,
+        children: [
+          {
+            name: '_overview.md',
+            path: '/root/01 Projects Zone/Cognitive_Theory/_overview.md',
+            is_dir: false,
+            children: null,
+          },
+          {
+            name: '_index.md',
+            path: '/root/01 Projects Zone/Cognitive_Theory/_index.md',
+            is_dir: false,
+            children: null,
+          },
+        ],
+      }],
+    },
+  ];
+
+  it('父目录改名后以唯一 basename 找回目标', () => {
+    expect(findUniqueNodeByBasename(
+      tree,
+      '/root/01 Projects/Cognitive_Theory',
+    )?.path).toBe('/root/01 Projects Zone/Cognitive_Theory');
+  });
+
+  it('basename 重名时拒绝猜测', () => {
+    const ambiguous = [
+      ...tree,
+      {
+        name: 'Cognitive_Theory',
+        path: '/root/archive/Cognitive_Theory',
+        is_dir: true,
+        children: [],
+      },
+    ] satisfies FileNode[];
+    expect(findUniqueNodeByBasename(
+      ambiguous,
+      '/root/legacy/Cognitive_Theory',
+    )).toBe(null);
+  });
+
+  it('目录点击优先展示 _overview.md', () => {
+    const directory = findUniqueNodeByBasename(tree, '/root/Cognitive_Theory');
+    expect(directory && findDirectoryLandingFile(directory)?.name).toBe('_overview.md');
+  });
+});
+
+describe('全工作区裸文件名恢复', () => {
+  const matches = [
+    {
+      name: '00.memory_agent.md',
+      path: '/root/Workspace/00 Focus Zone/_archive/smoke/00.memory_agent.md',
+      relative_dir: 'Workspace/00 Focus Zone/_archive/smoke',
+      is_dir: false,
+    },
+    {
+      name: '00.memory_agent.md',
+      path: '/root/PGH/harness/tests/00.memory_agent.md',
+      relative_dir: 'PGH/harness/tests',
+      is_dir: false,
+    },
+    {
+      name: '00.memory_agent.md',
+      path: '/root/Agent_Alkaid/MEMORY/00.memory_agent.md',
+      relative_dir: 'Agent_Alkaid/MEMORY',
+      is_dir: false,
+    },
+  ];
+
+  it('裸文件名优先恢复到唯一的浅层现役文件', () => {
+    expect(findBestWorkspaceSearchMatch(
+      matches,
+      '/root/00.memory_agent.md',
+      'file',
+    )?.path).toBe('/root/Agent_Alkaid/MEMORY/00.memory_agent.md');
+  });
+
+  it('完整历史后缀优先于较浅的同名文件', () => {
+    expect(findBestWorkspaceSearchMatch([
+      ...matches,
+      {
+        name: '00.memory_agent.md',
+        path: '/root/Agent_Merak/00.memory_agent.md',
+        relative_dir: 'Agent_Merak',
+        is_dir: false,
+      },
+    ], '/old/Agent_Alkaid/MEMORY/00.memory_agent.md', 'file')?.path)
+      .toBe('/root/Agent_Alkaid/MEMORY/00.memory_agent.md');
+  });
+
+  it('同分歧义时拒绝猜测，文件夹和文件也不会串型', () => {
+    expect(findBestWorkspaceSearchMatch([
+      { name: 'README.md', path: '/root/a/README.md', relative_dir: 'a', is_dir: false },
+      { name: 'README.md', path: '/root/b/README.md', relative_dir: 'b', is_dir: false },
+    ], '/root/README.md', 'file')).toBe(null);
+    expect(findBestWorkspaceSearchMatch(matches, '/root/00.memory_agent.md', 'folder')).toBe(null);
   });
 });
 

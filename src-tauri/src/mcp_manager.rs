@@ -76,12 +76,7 @@ struct McpConfigSnapshot {
 }
 
 fn claude_state_path() -> Result<PathBuf, String> {
-    if let Some(root) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|value| !value.is_empty()) {
-        return Ok(PathBuf::from(root).join(".claude.json"));
-    }
-    dirs::home_dir()
-        .map(|home| home.join(".claude.json"))
-        .ok_or_else(|| "Cannot determine Claude configuration directory".to_string())
+    Ok(super::client_runtime::claude_config_dir()?.join(".claude.json"))
 }
 
 fn read_json_document(path: &Path) -> Result<Value, String> {
@@ -812,6 +807,7 @@ async fn run_mcp_cli(
     };
     #[cfg(not(target_os = "windows"))]
     let mut command = Command::new(&binary);
+    super::client_runtime::apply_to_tokio_command(&mut command)?;
     command
         .args(arguments)
         .env("PATH", enriched_path)

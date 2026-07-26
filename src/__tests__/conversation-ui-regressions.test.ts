@@ -98,4 +98,25 @@ describe('top status model and unbounded visible file depth', () => {
     expect(backend).toContain('FILE_SEARCH_ENTRY_LIMIT');
     expect(backend).toContain('file_type.is_dir()');
   });
+
+  it('keeps multiline structure trees as code and previews directory landing files', () => {
+    const reveal = source('stores/fileReveal.ts');
+    const store = source('stores/fileStore.ts');
+    expect(reveal).toContain("if (!raw || /[\\r\\n]/.test(raw)) return null");
+    expect(store).toContain('findUniqueNodeByBasename(get().tree, target)');
+    expect(store).toContain('const landingFile = findDirectoryLandingFile(targetNode)');
+    expect(store).toContain('await get().selectFile(landingFile.path, location)');
+    expect(store).toContain("if (parsed.kind === 'folder') return true");
+  });
+
+  it('keeps task groups in a viewport-aware submenu instead of stretching the main menu', () => {
+    const menu = source('components/conversations/SessionContextMenu.tsx');
+    expect(menu).toContain('data-testid="session-group-submenu-trigger"');
+    expect(menu).toContain('data-testid="session-group-submenu"');
+    expect(menu).toContain('placeContextMenu(');
+    expect(menu).toContain('placeSubmenu(');
+    expect(menu).toContain("maxHeight: 'calc(100vh - 16px)'");
+    expect(menu.indexOf('data-testid="session-group-submenu-trigger"'))
+      .toBeLessThan(menu.indexOf("{t('conv.delete')}"));
+  });
 });

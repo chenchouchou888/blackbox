@@ -1,7 +1,6 @@
 import { useChatStore } from '../stores/chatStore';
 import { useSessionStore } from '../stores/sessionStore';
 import { useAgentStore } from '../stores/agentStore';
-import { useGoalStore } from '../stores/goalStore';
 import { usePlanStore } from '../stores/planStore';
 import { useForkStore } from '../stores/forkStore';
 import { useWorkflowStore } from '../stores/workflowStore';
@@ -57,7 +56,6 @@ export function adoptCliSessionIdentity(
     sessions.registerStdinTab(stdinId, durableId);
   }
   useAgentStore.getState().moveCache(currentTabId, durableId);
-  useGoalStore.getState().moveGoal(currentTabId, durableId);
   usePlanStore.getState().movePlan(currentTabId, durableId);
   useForkStore.getState().moveFork(currentTabId, durableId);
   useWorkflowStore.getState().moveRuns(currentTabId, durableId);

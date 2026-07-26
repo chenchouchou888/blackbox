@@ -370,11 +370,8 @@ export function ProviderForm({ provider, onClose, onDelete, autoTest, onTestStat
             {showKey ? <EyeClosedIcon /> : <EyeOpenIcon />}
           </button>
         </div>
-        {provider.credentialState === 'keychain' && (
-          <p className="mt-1 text-xs text-success">{t('provider.keyStoredSecurely')}</p>
-        )}
-        {provider.credentialState === 'legacy_plaintext' && (
-          <p className="mt-1 text-xs text-warning">{t('provider.keyNeedsMigration')}</p>
+        {provider.credentialState === 'local_file' && (
+          <p className="mt-1 text-xs text-success">{t('provider.keyStoredLocally')}</p>
         )}
         {provider.credentialState && provider.credentialState !== 'missing' && (
           <div className="mt-1.5 flex items-center gap-2">

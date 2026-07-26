@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildGlobalTaskActivity } from '../lib/global-task-activity';
 
 const projectRoot = path.resolve(__dirname, '../..');
 const activityCenter = fs.readFileSync(
@@ -37,7 +36,7 @@ describe('global activity center regressions', () => {
   it('opens a thread through the injected callback and keeps task families expandable', () => {
     expect(activityCenter).toContain('onOpenThread(row.threadId)');
     expect(activityCenter).toContain('expandedThreads');
-    expect(activityCenter).toContain("['goal', 'plan', 'workflow', 'loop']");
+    expect(activityCenter).toContain("['plan', 'workflow', 'loop']");
     expect(activityCenter).toContain('data-activity-thread-id');
     expect(activityCenter).toContain('data-activity-detail-kind');
   });
@@ -60,28 +59,4 @@ describe('global activity center regressions', () => {
     expect(loopStore).not.toContain('messages:');
   });
 
-  it.each(['blocked', 'paused'] as const)(
-    'keeps an awaiting-user Goal visible when its lifecycle is %s',
-    (status) => {
-      const snapshot = buildGlobalTaskActivity({
-        threads: [{ threadId: 'thread-a', title: 'A', updatedAt: 1 }],
-        goals: {
-          'thread-a': {
-            threadId: 'thread-a',
-            objective: 'Need a decision',
-            status,
-            waitReason: 'awaiting_user',
-            updatedAt: 2,
-          },
-        },
-        plans: {},
-        workflowRuns: {},
-        loopJobs: [],
-        automations: [],
-      });
-
-      expect(snapshot.threads[0]?.status).toBe('waiting_user');
-      expect(snapshot.threads[0]?.details[0]?.status).toBe('waiting_user');
-    },
-  );
 });
